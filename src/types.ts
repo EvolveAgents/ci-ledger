@@ -43,6 +43,8 @@ export interface Step {
 export interface Job {
   id: number;
   runId: number;
+  /** The run attempt these jobs belong to (filter=latest returns the most recent attempt). */
+  runAttempt?: number;
   name: string;
   status: string;
   conclusion: string | null;

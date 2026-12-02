@@ -97,13 +97,6 @@ export class GitHubClient {
         const text = await res.text();
         return { data: (text ? JSON.parse(text) : null) as T, status: res.status, headers: res.headers };
       }
-      const wait = this.retryDelay(res, attempt);
-      if (wait !== null) {
-        await res.text().catch(() => "");
-        this.log(`GitHub ${res.status} on ${path}; retrying in ${Math.ceil(wait / 1000)}s`);
-        await this.sleep(wait);
-        continue;
-      }
       const body = await res.text().catch(() => "");
       let message = body;
       try {
@@ -111,12 +104,18 @@ export class GitHubClient {
       } catch {
         // keep raw body
       }
+      const wait = this.retryDelay(res, attempt, message);
+      if (wait !== null) {
+        this.log(`GitHub ${res.status} on ${path}; retrying in ${Math.ceil(wait / 1000)}s`);
+        await this.sleep(wait);
+        continue;
+      }
       throw new GitHubError(`GitHub ${res.status} on ${path}: ${message.slice(0, 300)}`, res.status, path);
     }
   }
 
   /** Milliseconds to wait before retrying, or null when the error is final. */
-  private retryDelay(res: Response, attempt: number): number | null {
+  private retryDelay(res: Response, attempt: number, message = ""): number | null {
     if (attempt >= this.maxRetries) return null;
     if (res.status >= 500) return 1000 * 2 ** attempt;
     if (res.status !== 403 && res.status !== 429) return null;
@@ -128,7 +127,12 @@ export class GitHubClient {
       if (wait > this.maxRateLimitWaitMs) return null;
       return wait;
     }
-    return res.status === 429 ? 60_000 : null;
+    // Secondary rate limits can come back as 403 or 429 with neither header; GitHub asks clients to
+    // wait at least a minute, backing off further on repeats. A plain permission 403 is final.
+    if (res.status === 429 || /secondary rate limit|abuse detection/i.test(message)) {
+      return Math.min(60_000 * 2 ** attempt, this.maxRateLimitWaitMs);
+    }
+    return null;
   }
 
   /** Yields each page, following `Link: rel="next"`. */

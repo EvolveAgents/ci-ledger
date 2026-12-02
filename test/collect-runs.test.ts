@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Cache } from "../src/cache.js";
 import { GitHubClient, GitHubError, resolveToken, type FetchLike } from "../src/github/client.js";
-import { collectRuns, fetchDay, mapRun, slicesOf } from "../src/collect/runs.js";
+import { collectRuns, dayIsFresh, fetchDay, mapRun, slicesOf } from "../src/collect/runs.js";
 import type { RepoInfo } from "../src/types.js";
 
 const repo: RepoInfo = { owner: "acme", name: "widgets", fullName: "acme/widgets", private: true, defaultBranch: "main" };
@@ -144,6 +144,30 @@ test("collectRuns caches finished days and refetches only today", async () => {
   const offline = await collectRuns(gh, cache, repo, { since: "2026-02-28", until: "2026-03-02" }, { now, offline: true });
   assert.equal(offline.runs.length, 5);
   assert.deepEqual(offline.missingDays, ["2026-02-28"]);
+});
+
+test("completed days are reused briefly, revalidated within the re-run window, and final after it", () => {
+  const file = { day: "2026-03-01", complete: true, fetchedAt: "2026-03-02T12:00:00Z" };
+  assert.equal(dayIsFresh(file, new Date("2026-03-02T20:00:00Z")), true, "resume within 24h");
+  assert.equal(dayIsFresh(file, new Date("2026-03-05T00:00:00Z")), false, "a re-run may have changed it");
+  assert.equal(dayIsFresh({ ...file, fetchedAt: "2026-04-05T00:00:00Z" }, new Date("2026-06-01T00:00:00Z")), true, "past the 30-day window");
+  assert.equal(dayIsFresh({ ...file, complete: false }, new Date("2026-03-02T13:00:00Z")), false);
+});
+
+test("secondary rate limits sent as 403 are retried after a minute; permission 403s are not", async () => {
+  let n = 0;
+  const slept: number[] = [];
+  const fetch: FetchLike = async () => {
+    n++;
+    if (n === 1) return new Response(JSON.stringify({ message: "You have exceeded a secondary rate limit." }), { status: 403 });
+    if (n === 2) return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    return new Response(JSON.stringify({ message: "Resource not accessible by integration" }), { status: 403 });
+  };
+  const gh = new GitHubClient({ fetch, sleep: async (ms) => void slept.push(ms) });
+  assert.deepEqual((await gh.request<{ ok: boolean }>("/x")).data, { ok: true });
+  assert.deepEqual(slept, [60_000]);
+  await assert.rejects(gh.request("/y"), (err: unknown) => err instanceof GitHubError && err.status === 403);
+  assert.equal(slept.length, 1);
 });
 
 test("client retries 5xx and rate limits, then surfaces errors with status", async () => {

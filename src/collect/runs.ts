@@ -70,6 +70,8 @@ export interface RunsOptions {
   log?: (message: string) => void;
   /** Read only from the cache; missing days are reported and skipped. */
   offline?: boolean;
+  /** Reuse completed days fetched within this many hours (default 24). */
+  revalidateHours?: number;
 }
 
 async function fetchRange(gh: GitHubClient, repo: RepoInfo, range: string, cap: number): Promise<Run[]> {
@@ -125,10 +127,22 @@ export async function fetchDay(
   return { runs: [...byId.values()], truncated };
 }
 
+/** GitHub lets workflows be re-run for up to 30 days, so a day's runs can change until then. */
+export const RERUN_DAYS = 30;
+
 /**
- * Workflow runs created in the window, one cache file per day. A day is final (never refetched)
- * once it is in the past and every run in it has completed.
+ * Whether a cached day can be used as is. A day is reused when it was complete (in the past, every
+ * run completed) and either it was fetched past the re-run window, so it cannot change, or it was
+ * fetched within `revalidateHours`, so an interrupted or repeated audit resumes without refetching.
  */
+export function dayIsFresh(file: { day: string; complete: boolean; fetchedAt: string }, now: Date, revalidateHours = 24): boolean {
+  if (!file.complete) return false;
+  const fetched = Date.parse(file.fetchedAt);
+  const settled = fetched - Date.parse(`${file.day}T23:59:59Z`) >= RERUN_DAYS * 86_400_000;
+  return settled || now.getTime() - fetched < revalidateHours * 3_600_000;
+}
+
+/** Workflow runs created in the window, one cache file per day (see dayIsFresh for when a day is refetched). */
 export async function collectRuns(
   gh: GitHubClient,
   cache: Cache,
@@ -145,7 +159,7 @@ export async function collectRuns(
   for (const day of daysBetween(window.since, window.until)) {
     const rel = `runs/${day}.json`;
     let file = cache.read<DayFile>(rel);
-    if (!file || (!file.complete && !options.offline)) {
+    if (!file || (!options.offline && !dayIsFresh(file, options.now ?? new Date(), options.revalidateHours))) {
       if (options.offline) {
         missingDays.push(day);
         continue;
