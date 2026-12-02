@@ -350,7 +350,8 @@ async function enrich(gh: GitHubClient, repo: RepoInfo, pr: PullRequest, options
   const conflict = pr.timeline.some((e) => e.type === "queue_removed" && /conflict/i.test(e.reason ?? ""));
   if (conflict) {
     try {
-      const files = await gh.list<{ filename: string }>(`${base}/pulls/${pr.number}/files?per_page=100`, undefined, 300);
+      // No cap of our own: the endpoint itself returns at most 3,000 files.
+      const files = await gh.list<{ filename: string }>(`${base}/pulls/${pr.number}/files?per_page=100`);
       pr.files = files.map((f) => f.filename);
     } catch (err) {
       if (!(err instanceof GitHubError)) throw err;
