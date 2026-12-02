@@ -97,5 +97,7 @@ test("without a merge queue the section says why", async () => {
   };
   const q = buildMetrics(noQueue, defaultConfig(), now).mergeQueue;
   assert.equal(q.enabled, false);
-  assert.match(q.skippedReason ?? "", /Enterprise Cloud/);
+  assert.match(q.skippedReason ?? "", /^No merge queue found.*Enterprise Cloud/);
+  const unknown = buildMetrics({ ...noQueue, setup: { ...noQueue.setup, mergeQueue: null } }, defaultConfig(), now).mergeQueue;
+  assert.match(unknown.skippedReason ?? "", /could not be read/);
 });

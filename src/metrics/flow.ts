@@ -94,7 +94,7 @@ export function mergeQueueSection(ctx: Context) {
     evidence,
     skippedReason: enabled
       ? null
-      : "No merge queue found on the default branch. Merge queues exist only on public repositories and on private repositories in organizations on GitHub Enterprise Cloud.",
+      : `${ctx.data.setup.mergeQueue === null ? "No merge-queue activity in the window, and the merge-queue setting could not be read (the GraphQL lookup failed)." : "No merge queue found on the default branch."} Merge queues exist only on public repositories and on private repositories in organizations on GitHub Enterprise Cloud.`,
     ...queueStats(entries),
     stillQueued: entries.filter((e) => e.outcome === "queued").length,
     exitsByReason: Object.fromEntries(
