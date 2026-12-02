@@ -1,0 +1,6 @@
+# Code owners for ci-ledger. The org ruleset on main requires a code owner's
+# approval, so every pull request needs a review from someone listed here.
+* @benlaube
+
+# The ownership file and the workflows are owned explicitly as well.
+/.github/ @benlaube
