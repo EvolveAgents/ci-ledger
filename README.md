@@ -108,7 +108,7 @@ Some tokens and proxies block GraphQL. CI Ledger then switches to the REST timel
 Known limits:
 
 - Jobs come from `filter=latest`, so earlier attempts of re-run workflows are not in the estimate.
-- A cached day is final once it is in the past and all its runs have completed, and a cached run's jobs are kept. A workflow re-run after that is not picked up unless you delete `.ci-ledger-cache/`.
+- The cache reuses a completed day for 24 hours, so an interrupted audit resumes. After that, days still inside GitHub's 30-day re-run window are refetched, and cached jobs are refetched when a run has a newer attempt.
 - Outliers beyond `sampling.maxOutlierRuns` (50) have no jobs fetched. They are reported as uncosted rather than estimated.
 - Required-check failure rates come from sampled jobs.
 
