@@ -216,10 +216,14 @@ npm ci
 ```
 
 ```bash
+npm run lint
+```
+
+```bash
 npm test
 ```
 
-`npm test` compiles with `tsc` and runs the `node:test` suites. All test data is synthetic: `src/fixtures/synthetic.ts` builds a seeded repository, and `src/fixtures/fake-github.ts` serves it through the same REST and GraphQL endpoints the collector calls.
+`npm run lint` runs [Oxlint](https://oxc.rs/docs/guide/usage/linter.html) over `src` and `test` and fails on any warning; CI runs it before the tests. `npm test` compiles with `tsc` and runs the `node:test` suites. All test data is synthetic: `src/fixtures/synthetic.ts` builds a seeded repository, and `src/fixtures/fake-github.ts` serves it through the same REST and GraphQL endpoints the collector calls.
 
 | Path | Contents |
 | --- | --- |
