@@ -97,6 +97,7 @@ export async function collectSetup(gh: GitHubClient, cache: Cache, repo: RepoInf
   let fromRulesets: string[] = [];
   let fromProtection: string[] = [];
   let protectionDenied = false;
+  let rulesetsFailed = false;
 
   try {
     const rules = await gh.list<ApiRule>(`${base}/rules/branches/${branch}?per_page=100`);
@@ -105,6 +106,7 @@ export async function collectSetup(gh: GitHubClient, cache: Cache, repo: RepoInf
       .filter((r) => r.type === "required_status_checks")
       .flatMap((r) => r.parameters?.required_status_checks?.map((c) => c.context) ?? []);
   } catch (err) {
+    rulesetsFailed = true;
     notes.push(`rulesets: ${brief(err)}`);
   }
 
@@ -129,7 +131,7 @@ export async function collectSetup(gh: GitHubClient, cache: Cache, repo: RepoInf
         ? "rulesets"
         : fromProtection.length
           ? "branch-protection"
-          : protectionDenied
+          : protectionDenied || rulesetsFailed
             ? "unavailable"
             : "none";
 

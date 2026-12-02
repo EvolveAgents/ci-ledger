@@ -5,6 +5,7 @@ import type { Job, RepoInfo } from "../types.js";
 interface ApiJob {
   id: number;
   run_id: number;
+  run_attempt?: number;
   name: string;
   status: string;
   conclusion: string | null;
@@ -20,6 +21,7 @@ export function mapJob(api: ApiJob): Job {
   return {
     id: api.id,
     runId: api.run_id,
+    runAttempt: api.run_attempt ?? 1,
     name: api.name,
     status: api.status,
     conclusion: api.conclusion,
@@ -37,13 +39,17 @@ export function mapJob(api: ApiJob): Job {
   };
 }
 
-/** Jobs of the latest attempt for each run id, one cache file per run. Missing runs are skipped offline. */
+/**
+ * Jobs of the latest attempt for each run id, one cache file per run. Missing runs are skipped offline.
+ * With `attempts` (run id to its current run_attempt), a cached list from an older attempt is
+ * refetched online, so a re-run replaces the jobs of the attempt it superseded.
+ */
 export async function collectJobs(
   gh: GitHubClient,
   cache: Cache,
   repo: RepoInfo,
   runIds: readonly number[],
-  options: { offline?: boolean; concurrency?: number; log?: (m: string) => void } = {},
+  options: { offline?: boolean; concurrency?: number; log?: (m: string) => void; attempts?: ReadonlyMap<number, number> } = {},
 ): Promise<{ jobs: Record<string, Job[]>; missing: number[] }> {
   const jobs: Record<string, Job[]> = {};
   const missing: number[] = [];
@@ -51,7 +57,10 @@ export async function collectJobs(
   await mapLimit([...new Set(runIds)], options.concurrency ?? 4, async (id) => {
     const rel = `jobs/${id}.json`;
     let list = cache.read<Job[]>(rel);
-    if (!list) {
+    const cachedAttempt = list?.[0]?.runAttempt;
+    const wanted = options.attempts?.get(id);
+    const outdated = !options.offline && cachedAttempt !== undefined && wanted !== undefined && cachedAttempt !== wanted;
+    if (!list || outdated) {
       if (options.offline) {
         missing.push(id);
         return;

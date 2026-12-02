@@ -74,6 +74,11 @@ test("collectJobs maps jobs and steps, caches per run, and reports missing runs 
   assert.equal(fetch.calls.length, 1);
   const offline = await collectJobs(gh, cache, repo, [1, 2], { offline: true });
   assert.deepEqual(offline.missing, [2]);
+  assert.equal(first.jobs["1"]?.[0]?.runAttempt, 1);
+  await collectJobs(gh, cache, repo, [1], { attempts: new Map([[1, 2]]) });
+  assert.equal(fetch.calls.length, 2, "a newer run attempt refetches the cached jobs");
+  await collectJobs(gh, cache, repo, [1], { attempts: new Map([[1, 2]]), offline: true });
+  assert.equal(fetch.calls.length, 2, "offline keeps what is cached");
 });
 
 test("workflow files are read from the default branch and decoded", async () => {
@@ -118,6 +123,15 @@ test("required checks are the union of rulesets and branch protection", async ()
   const setup = await collectSetup(new GitHubClient({ fetch }), tmpCache(), repo);
   assert.deepEqual(setup.requiredChecks, ["build", "test"]);
   assert.equal(setup.requiredChecksSource, "rulesets+branch-protection");
+});
+
+test("a failed ruleset lookup makes required checks unavailable, not none", async () => {
+  const fetch = routes({
+    "GET /repos/acme/widgets/rules/branches/main": () => status(403, "Resource not accessible"),
+    "POST /graphql": () => ({ data: { repository: { mergeQueue: null } } }),
+  });
+  const setup = await collectSetup(new GitHubClient({ fetch, maxRetries: 0 }), tmpCache(), repo);
+  assert.equal(setup.requiredChecksSource, "unavailable");
 });
 
 test("setup falls back to branch protection and asks GraphQL about the merge queue", async () => {
