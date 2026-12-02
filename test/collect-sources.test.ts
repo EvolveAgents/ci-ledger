@@ -154,7 +154,7 @@ test("setup falls back to branch protection and asks GraphQL about the merge que
   });
   const unknown = await collectSetup(new GitHubClient({ fetch: denied, maxRetries: 0 }), tmpCache(), repo);
   assert.equal(unknown.requiredChecksSource, "unavailable");
-  assert.equal(unknown.mergeQueue, false);
+  assert.equal(unknown.mergeQueue, null, "no rule and no GraphQL answer leaves the queue unknown");
   assert.ok(unknown.notes.some((n) => n.includes("Administration")));
 });
 

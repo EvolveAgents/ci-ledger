@@ -101,7 +101,9 @@ export async function collectSetup(gh: GitHubClient, cache: Cache, repo: RepoInf
 
   try {
     const rules = await gh.list<ApiRule>(`${base}/rules/branches/${branch}?per_page=100`);
-    mergeQueue = rules.some((r) => r.type === "merge_queue");
+    // A merge_queue rule proves a queue; its absence does not, since classic branch protection can
+    // enable one too. Leave it unknown (null) until GraphQL answers.
+    if (rules.some((r) => r.type === "merge_queue")) mergeQueue = true;
     fromRulesets = rules
       .filter((r) => r.type === "required_status_checks")
       .flatMap((r) => r.parameters?.required_status_checks?.map((c) => c.context) ?? []);
