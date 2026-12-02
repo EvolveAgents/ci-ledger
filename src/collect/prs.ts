@@ -163,6 +163,10 @@ interface RestEvent {
   created_at?: string;
   reason?: string | null;
   label?: { name: string };
+  /** On "committed" events. */
+  sha?: string;
+  message?: string;
+  committer?: { date?: string };
 }
 
 /** REST fallback for tokens or proxies that block GraphQL: pulls/{n}, issues/{n}/timeline, commits, reviews. */
@@ -190,8 +194,16 @@ async function fetchRest(gh: GitHubClient, repo: RepoInfo, n: number): Promise<P
     else if (e.event === "removed_from_merge_queue") timeline.push({ type: "queue_removed", at: e.created_at, reason: e.reason ?? null });
     else if (e.event === "labeled" || e.event === "unlabeled") timeline.push({ type: e.event, at: e.created_at, label: e.label?.name ?? "" });
   }
+  // pulls/{n}/commits stops at 250 commits; the issue timeline's "committed" events fill in the rest.
+  const seen = new Set<string>();
   for (const c of commits) {
+    seen.add(c.sha);
     timeline.push({ type: "commit", at: c.commit.committer?.date ?? pr.created_at, sha: c.sha, headline: c.commit.message.split("\n")[0]! });
+  }
+  for (const e of events) {
+    if (e.event !== "committed" || !e.sha || seen.has(e.sha)) continue;
+    seen.add(e.sha);
+    timeline.push({ type: "commit", at: e.committer?.date ?? pr.created_at, sha: e.sha, headline: (e.message ?? "").split("\n")[0]! });
   }
   for (const r of reviews) {
     if (!r.submitted_at) continue;
@@ -317,7 +329,8 @@ export async function collectPrs(
   for (const l of listed) {
     if (fresh.has(l.number)) continue;
     const cached = cache.read<PullRequest>(`prs/${l.number}.json`);
-    if (cached && isIdleOpen(cached, options)) cache.write(`prs/${l.number}.json`, await refreshBehind(gh, repo, cached));
+    // Also retry a conflict-file lookup that failed on an earlier run.
+    if (cached && (isIdleOpen(cached, options) || needsFiles(cached))) cache.write(`prs/${l.number}.json`, await enrich(gh, repo, cached, options));
   }
   const prs = listed.map((l) => cache.read<PullRequest>(`prs/${l.number}.json`)).filter((p): p is PullRequest => !!p);
   // Provenance of the returned records (cached ones included), not of this run's requests.
@@ -344,11 +357,15 @@ async function refreshBehind(gh: GitHubClient, repo: RepoInfo, pr: PullRequest):
   return pr;
 }
 
+/** A PR removed from the queue for a conflict whose changed files are not known yet. */
+function needsFiles(pr: PullRequest): boolean {
+  return pr.files === undefined && pr.timeline.some((e) => e.type === "queue_removed" && /conflict/i.test(e.reason ?? ""));
+}
+
 /** Adds changed files to PRs removed from the queue for a conflict, and behind-base counts to idle open PRs. */
 async function enrich(gh: GitHubClient, repo: RepoInfo, pr: PullRequest, options: PrOptions): Promise<PullRequest> {
   const base = `/repos/${repo.owner}/${repo.name}`;
-  const conflict = pr.timeline.some((e) => e.type === "queue_removed" && /conflict/i.test(e.reason ?? ""));
-  if (conflict) {
+  if (needsFiles(pr)) {
     try {
       // No cap of our own: the endpoint itself returns at most 3,000 files.
       const files = await gh.list<{ filename: string }>(`${base}/pulls/${pr.number}/files?per_page=100`);

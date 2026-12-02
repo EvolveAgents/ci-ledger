@@ -116,6 +116,28 @@ test("a GraphQL error inside one batch falls back to REST for that batch only", 
   assert.equal(calls, 1);
 });
 
+test("a failed conflict-file lookup is retried on the next run even if the PR is unchanged", async () => {
+  let filesOk = false;
+  const fetch = routes({
+    ...listing,
+    "POST /graphql": (_url, body) =>
+      (body as { query: string }).query.includes("node(id:")
+        ? { data: { node: { timelineItems: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } }
+        : { data: { repository: { p1: gqlPr(1), p2: gqlPr(2, { updatedAt: "2026-03-10T00:00:00Z" }), p3: gqlPr(3, { updatedAt: "2026-01-02T00:00:00Z" }) } } },
+    "GET /repos/acme/widgets/pulls/1/files": () => (filesOk ? [{ filename: "src/registry.ts" }] : status(502, "bad gateway")),
+    "GET /repos/acme/widgets/pulls/2/files": () => [{ filename: "README.md" }],
+    "GET /repos/acme/widgets/pulls/3/files": () => [],
+    "GET /repos/acme/widgets/compare/main...sha3": () => ({ behind_by: 1 }),
+  });
+  const cache = tmpCache();
+  const gh = new GitHubClient({ fetch, token: "t", maxRetries: 0 });
+  const first = await collectPrs(gh, cache, repo, window, { now });
+  assert.equal(first.prs[0]?.files, undefined);
+  filesOk = true;
+  const second = await collectPrs(gh, cache, repo, window, { now });
+  assert.deepEqual(second.prs[0]?.files, ["src/registry.ts"]);
+});
+
 test("REST timeline, commits and reviews are used when GraphQL is blocked", async () => {
   const fetch = routes({
     "GET /repos/acme/widgets/pulls": () => [{ number: 5, updated_at: "2026-03-10T00:00:00Z" }],
@@ -132,6 +154,8 @@ test("REST timeline, commits and reviews are used when GraphQL is blocked", asyn
       { event: "merged", created_at: "2026-03-09T00:00:00Z" },
       { event: "commented", created_at: "2026-03-02T00:00:00Z" },
       { event: "labeled", created_at: "2026-03-02T00:00:00Z", label: { name: "bug" } },
+      { event: "committed", sha: "a1", message: "Fix thing", committer: { date: "2026-03-01T01:00:00Z" } },
+      { event: "committed", sha: "b2", message: "Beyond the commits endpoint's 250 limit", committer: { date: "2026-03-01T02:00:00Z" } },
     ],
     "GET /repos/acme/widgets/pulls/5/commits": () => [
       { sha: "a1", commit: { message: "Fix thing\n\nlong body", committer: { date: "2026-03-01T01:00:00Z" } } },
@@ -149,6 +173,7 @@ test("REST timeline, commits and reviews are used when GraphQL is blocked", asyn
   assert.equal(pr.timeline.filter((e) => e.type === "queue_added").length, 2);
   const commit = pr.timeline.find((e) => e.type === "commit");
   assert.equal(commit?.type === "commit" && commit.headline, "Fix thing");
+  assert.deepEqual(pr.timeline.filter((e) => e.type === "commit").map((e) => e.type === "commit" && e.sha), ["a1", "b2"], "timeline commits fill in, without duplicates");
   const review = pr.timeline.find((e) => e.type === "review");
   assert.equal(review?.type === "review" && review.authorIsBot, true);
 });
