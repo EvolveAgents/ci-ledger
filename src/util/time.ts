@@ -49,8 +49,11 @@ export function hoursBetween(a: string | null | undefined, b: string | null | un
   return m === null ? null : m / 60;
 }
 
+/** YYYY-MM-DD that is a real calendar date (Date would roll 2026-02-30 over to March 2). */
 export function isValidDay(value: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const ms = Date.parse(`${value}T00:00:00Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === value;
 }
 
 export function todayUtc(now = new Date()): string {

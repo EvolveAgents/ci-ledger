@@ -67,11 +67,12 @@ export function groupBy<T, K>(items: Iterable<T>, key: (item: T) => K): Map<K, T
   return out;
 }
 
+/** Counts per key. Uses a Map, so keys such as "constructor" or "__proto__" count like any other. */
 export function countBy<T>(items: Iterable<T>, key: (item: T) => string): Record<string, number> {
-  const out: Record<string, number> = {};
+  const out = new Map<string, number>();
   for (const item of items) {
     const k = key(item);
-    out[k] = (out[k] ?? 0) + 1;
+    out.set(k, (out.get(k) ?? 0) + 1);
   }
-  return out;
+  return Object.fromEntries(out);
 }

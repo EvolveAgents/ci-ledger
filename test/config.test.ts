@@ -39,6 +39,7 @@ test("window defaults to the last 30 days and flags win", () => {
     until: "2026-03-12",
   });
   assert.throws(() => resolveWindow(defaultConfig(), { since: "03/10/2026" }, now), /YYYY-MM-DD/);
+  assert.throws(() => resolveWindow(defaultConfig(), { until: "2026-02-30" }, now), /YYYY-MM-DD/);
   assert.throws(() => resolveWindow(defaultConfig(), { since: "2026-03-12", until: "2026-03-10" }, now), /after/);
 });
 
