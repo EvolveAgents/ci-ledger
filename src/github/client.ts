@@ -196,7 +196,7 @@ export async function resolveToken(
 
 /** Runs `fn` over `items` with at most `limit` in flight; results keep input order. */
 export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T, i: number) => Promise<R>): Promise<R[]> {
-  const out = new Array<R>(items.length);
+  const out = Array.from({ length: items.length }) as R[];
   let next = 0;
   const worker = async () => {
     while (next < items.length) {
