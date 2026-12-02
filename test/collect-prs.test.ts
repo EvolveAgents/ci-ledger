@@ -86,6 +86,15 @@ test("GraphQL timelines are batched, paged and mapped; conflict ejections get fi
 
   const offline = await collectPrs(new GitHubClient({ fetch: routes({}) }), cache, repo, window, { offline: true });
   assert.equal(offline.prs.length, 3);
+  const cachedOnly = await collectPrs(new GitHubClient({ fetch, token: "t" }), cache, repo, window, { now });
+  assert.equal(cachedOnly.source, "graphql", "provenance comes from the records, even when all are cached");
+
+  const april = { since: "2026-04-01", until: "2026-04-30" };
+  await collectPrs(new GitHubClient({ fetch, token: "t" }), cache, repo, april, { now: new Date("2026-04-30T00:00:00Z") });
+  const marchAgain = await collectPrs(new GitHubClient({ fetch: routes({}) }), cache, repo, window, { offline: true });
+  assert.equal(marchAgain.prs.length, 3, "an earlier window keeps its own PR list");
+  const unknown = await collectPrs(new GitHubClient({ fetch: routes({}) }), cache, repo, { since: "2025-01-01", until: "2025-01-31" }, { offline: true });
+  assert.match(unknown.notes[0] ?? "", /not in the cache/);
 });
 
 test("a GraphQL error inside one batch falls back to REST for that batch only", async () => {

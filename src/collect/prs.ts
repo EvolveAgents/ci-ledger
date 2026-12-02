@@ -239,6 +239,11 @@ export async function listPrs(gh: GitHubClient, repo: RepoInfo, since: string): 
   return [...found].map(([number, updatedAt]) => ({ number, updatedAt })).sort((a, b) => a.number - b.number);
 }
 
+/** One PR list per window, so replaying an earlier window from the cache gets that window's PRs. */
+function indexFile(window: { since: string; until: string }): string {
+  return `prs/index-${window.since}_${window.until}.json`;
+}
+
 export interface PrOptions {
   offline?: boolean;
   /** Force REST even when GraphQL works. */
@@ -264,13 +269,14 @@ export async function collectPrs(
   const notes: string[] = [];
   const log = options.log ?? (() => {});
   if (options.offline) {
-    const index = cache.read<Listed[]>("prs/index.json") ?? [];
+    const index = cache.read<Listed[]>(indexFile(window));
+    if (!index) return { prs: [], source: "cache", notes: [`the PR list for ${window.since}..${window.until} is not in the cache`] };
     const prs = index.map((l) => cache.read<PullRequest>(`prs/${l.number}.json`)).filter((p): p is PullRequest => !!p);
     if (prs.length < index.length) notes.push(`${index.length - prs.length} PRs listed in the cache have no details`);
     return { prs, source: "cache", notes };
   }
   const listed = await listPrs(gh, repo, `${window.since}T00:00:00Z`);
-  cache.write("prs/index.json", listed);
+  cache.write(indexFile(window), listed);
   const stale = listed.filter((l) => cache.read<PullRequest>(`prs/${l.number}.json`)?.updatedAt !== l.updatedAt);
   log(`${listed.length} PRs in scope, ${stale.length} to fetch`);
 
@@ -314,7 +320,9 @@ export async function collectPrs(
     if (cached && isIdleOpen(cached, options)) cache.write(`prs/${l.number}.json`, await refreshBehind(gh, repo, cached));
   }
   const prs = listed.map((l) => cache.read<PullRequest>(`prs/${l.number}.json`)).filter((p): p is PullRequest => !!p);
-  const source = used.size > 1 ? "mixed" : used.size === 1 ? [...used][0]! : mode;
+  // Provenance of the returned records (cached ones included), not of this run's requests.
+  const sources = new Set(prs.map((p) => p.source));
+  const source = sources.size > 1 ? "mixed" : sources.size === 1 ? [...sources][0]! : used.size ? [...used][0]! : mode;
   return { prs, source, notes };
 }
 
