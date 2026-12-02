@@ -51,7 +51,8 @@ export async function collect(options: CollectOptions): Promise<Dataset> {
   log(`${runs.runs.length} runs`);
 
   const plan = planSample(runs.runs, { ...config.sampling, outlierMinutes: config.outlierMinutes });
-  const { jobs, missing } = await collectJobs(gh, cache, repo, [...plan.sampledRunIds, ...plan.outlierRunIds], { offline, log });
+  const attempts = new Map(runs.runs.map((r) => [r.id, r.runAttempt]));
+  const { jobs, missing } = await collectJobs(gh, cache, repo, [...plan.sampledRunIds, ...plan.outlierRunIds], { offline, log, attempts });
   if (missing.length) notes.push(`jobs missing for ${missing.length} sampled runs`);
   log(`jobs for ${Object.keys(jobs).length} runs (${plan.sampledRunIds.length} sampled, ${plan.outlierRunIds.length} outliers)`);
 

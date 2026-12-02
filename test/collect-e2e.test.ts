@@ -44,6 +44,12 @@ test("collect gathers every source from the fake API, then replays identically f
 
   const offline = await collect({ ...options, offline: true, fetch: async () => { throw new Error("no network"); } });
   assert.deepEqual({ ...offline, collectedAt: "" }, { ...online, collectedAt: "" });
+
+  let requests = 0;
+  const counting = fakeGitHub(world);
+  await collect({ ...options, fetch: async (u, i) => (requests++, counting(u, i)), token: "t" });
+  const jobRequests = requests;
+  assert.ok(jobRequests < 60, `a same-day rerun reuses cached days, jobs and PRs (${jobRequests} requests)`);
 });
 
 test("collect falls back to REST timelines and marks billing unavailable on 403", async () => {

@@ -101,7 +101,9 @@ export function fakeGitHub(world: World, options: FakeOptions = {}): FetchLike {
     const jobsMatch = path.match(/\/actions\/runs\/(\d+)\/jobs$/);
     if (jobsMatch) {
       const run = runsById.get(Number(jobsMatch[1]));
-      return run ? paginate(url, run.jobs, (page, total) => ({ total_count: total, jobs: page })) : fail(404, "Not Found");
+      return run
+        ? paginate(url, run.jobs.map((j) => ({ ...j, run_attempt: run.run_attempt })), (page, total) => ({ total_count: total, jobs: page }))
+        : fail(404, "Not Found");
     }
 
     if (path === `${base}/pulls`) {
