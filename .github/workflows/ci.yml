@@ -1,15 +1,24 @@
+# Description: Builds, lints and tests ci-ledger on every pull request, merge-queue group and push to main.
+#   One job, "build and test" (the required check), so install, lint, tsc and tests share one runner
+#   and one billed minute round-up. A final step writes a job summary whether or not earlier steps fail.
+# Version: 1.1.0
+# Last Updated: 2026-12-20
+# Dependencies: actions/checkout, actions/setup-node (SHA-pinned); Node from .node-version; npm scripts
+#   `lint` (Oxlint) and `test` (tsc + node --test) in package.json.
 name: CI
 
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
 
 permissions:
   contents: read
 
-# One run per PR (or per branch on push). A new push to a PR cancels the run it replaces;
-# pushes to main are never cancelled so every merged commit gets a result.
+# One run per PR (or per ref on push and merge_group). A new push to a PR cancels the run it replaces;
+# pushes to main and merge-queue groups are never cancelled, so every merged commit gets a result.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -26,8 +35,45 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version-file: .node-version
           cache: npm
-      - run: npm ci --ignore-scripts
-      - run: npm run lint
-      - run: npm test
+      - id: install
+        run: npm ci --ignore-scripts
+      - id: lint
+        run: npm run lint
+      - id: test
+        shell: bash
+        run: npm test 2>&1 | tee "$RUNNER_TEMP/test-output.txt"
+      - name: Job summary
+        if: always()
+        shell: bash
+        env:
+          INSTALL: ${{ steps.install.outcome }}
+          LINT: ${{ steps.lint.outcome }}
+          TEST: ${{ steps.test.outcome }}
+        run: |
+          out="$RUNNER_TEMP/test-output.txt"
+          count() { grep -E "^# $1 [0-9]+" "$out" 2>/dev/null | tail -1 | awk '{print $3}'; }
+          {
+            echo "## build and test"
+            echo
+            echo "| Step | Result |"
+            echo "| --- | --- |"
+            echo "| npm ci | ${INSTALL:-not run} |"
+            echo "| lint (Oxlint) | ${LINT:-not run} |"
+            echo "| build and tests | ${TEST:-not run} |"
+            echo
+            if [ -f "$out" ]; then
+              echo "Tests: $(count pass || true) passed, $(count fail || true) failed, $(count skipped || true) skipped."
+              echo
+            fi
+            echo "Node $(node --version 2>/dev/null || echo n/a), npm $(npm --version 2>/dev/null || echo n/a)."
+            if [ -f "$out" ] && grep -qE '^not ok ' "$out"; then
+              echo
+              echo "### Failing tests"
+              echo
+              echo '```'
+              grep -E '^\s*not ok ' "$out" | head -30
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
