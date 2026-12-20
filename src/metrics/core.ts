@@ -294,7 +294,7 @@ export function billableSection(ctx: Context) {
     shortByWorkflow.set(row.workflow, w);
   }
   const testSteps = [...steps.values()]
-    .filter((s) => /^Run /.test(s.step) && TEST_COMMAND.test(s.step.slice(4)))
+    .filter((s) => s.step.startsWith("Run ") && TEST_COMMAND.test(s.step.slice(4)))
     .map((s) => ({ workflow: s.workflow, job: s.job, step: s.step, command: s.step.slice(4), n: s.seconds.length, meanSeconds: round(sum(s.seconds) / s.seconds.length, 1) }));
   const allJobs = sampled.flatMap(([, l]) => l).map(jobMinutes).filter((m) => m.real > 0);
   return {
@@ -328,7 +328,7 @@ export function billableSection(ctx: Context) {
         .sort((a, b) => b.estimatedFoldSavingsMinutes - a.estimatedFoldSavingsMinutes || b.estimatedWasteMinutes - a.estimatedWasteMinutes),
     },
     testSteps,
-    days: [...new Set(data.runs.map((r) => dayKey(r.createdAt)))].length,
+    days: new Set(data.runs.map((r) => dayKey(r.createdAt))).size,
   };
 }
 
