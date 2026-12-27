@@ -35,8 +35,10 @@ export const capForecast: Rule = {
     if (cap !== null && projected < cap && projected < included) {
       return { status: "not-triggered", reason: `projected ${projected} of ${included} included minutes by month end (${scope})` };
     }
-    const inc = crossDay(included);
-    const lim = cap !== null && limitMinutes !== null ? crossDay(cap) : null;
+    // Only crossings inside the forecast month: a later date would extrapolate past the billing cycle.
+    const inMonth = (d: number | null) => (d !== null && d <= total - daysElapsed ? d : null);
+    const inc = inMonth(crossDay(included));
+    const lim = cap !== null && limitMinutes !== null ? inMonth(crossDay(cap)) : null;
     const dateOf = (d: number | null) => (d === null ? null : addDays(mtd?.throughDate ?? m.window.until, d));
     const incDate = dateOf(inc);
     const limDate = dateOf(lim);
@@ -45,7 +47,7 @@ export const capForecast: Rule = {
       findings: [{
         id: "cap-forecast",
         ruleId: "cap-forecast",
-        title: limDate ? `Actions spending limit reached around ${limDate}` : `Included minutes run out around ${incDate}`,
+        title: limDate ? `Actions spending limit reached around ${limDate}` : incDate ? `Included minutes run out around ${incDate}` : "Included minutes run out this month",
         kind: "report",
         summary: `${round(used, 0)} minutes used through day ${daysElapsed} (${scope}) projects to ${projected} by month end, against ${included} included minutes${limitMinutes !== null ? ` and a $${config.billing.spendingLimitUsd} limit` : ""}.`,
         evidence: [
@@ -61,6 +63,7 @@ export const capForecast: Rule = {
           steps: [
             ...(incDate ? [`Included minutes run out around ${incDate}.`] : []),
             ...(limDate ? [`The spending limit is reached around ${limDate}; after that, jobs on GitHub-hosted runners stop until the next cycle.`] : []),
+            ...(limitMinutes !== null && !limDate ? ["The spending limit is not projected to be reached this month."] : []),
             "Re-run the audit mid-month to check the projection.",
           ],
         },

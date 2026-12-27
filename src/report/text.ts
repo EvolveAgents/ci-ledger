@@ -49,8 +49,10 @@ function table(t: NonNullable<Finding["table"]>): string[] {
 export function explainFinding(f: Finding, m?: Metrics): string {
   const lines = [`${f.id}  (${f.kind}, confidence ${f.confidence})`, f.title, "", f.summary, "", "Evidence (metrics.json path = value):"];
   for (const e of f.evidence) {
-    const live = m && !e.metric.startsWith("config.") ? resolvePath(m, e.metric) : undefined;
-    const shown = typeof live === "number" || typeof live === "string" ? live : e.value;
+    // The stored value is what the finding computed, and some values are derived from the metric they
+    // cite (a day count from a date, say). The live metric only fills in when nothing was stored.
+    const live = e.value === null && m && !e.metric.startsWith("config.") ? resolvePath(m, e.metric) : undefined;
+    const shown = e.value ?? (typeof live === "number" || typeof live === "string" ? live : null);
     lines.push(`  ${e.label}: ${shown ?? "n/a"}    [${e.metric}]`);
   }
   if (f.table) lines.push("", ...table(f.table));

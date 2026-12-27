@@ -20,6 +20,7 @@ interface Request {
 }
 
 const MAX_TEXT = 60_000;
+const FINDINGS_PAGE = 50;
 
 export const TOOLS = [
   {
@@ -40,12 +41,14 @@ export const TOOLS = [
   },
   {
     name: "list_findings",
-    description: "Findings from the last audit, fixes ranked by minutes saved per 30 days, then reports; plus rules that were skipped or found nothing.",
+    description:
+      "Findings from the last audit, fixes ranked by minutes saved per 30 days, then reports; plus rules that were skipped or found nothing. Paged: pass nextOffset back as offset for the next page.",
     inputSchema: {
       type: "object",
       properties: {
         kind: { type: "string", enum: ["fix", "report"], description: "Only fixes or only reports." },
-        limit: { type: "integer", minimum: 1, description: "At most this many findings." },
+        limit: { type: "integer", minimum: 1, description: `At most this many findings (default ${FINDINGS_PAGE}).` },
+        offset: { type: "integer", minimum: 0, description: "Skip this many findings first (default 0)." },
       },
       additionalProperties: false,
     },
@@ -62,14 +65,14 @@ export const TOOLS = [
   },
 ];
 
-function text(value: unknown): string {
+function text(value: unknown, hint: string): string {
   const s = typeof value === "string" ? value : JSON.stringify(value, null, 2);
-  return s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT)}\n... truncated (${s.length} characters); ask for a narrower path.` : s;
+  return s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT)}\n... truncated (${s.length} characters); ${hint}.` : s;
 }
 
 /** Runs one tool against the outputs in `out`. Errors become tool results with isError, per MCP. */
 export function callTool(out: string, name: string, args: Record<string, unknown>): { content: Array<{ type: "text"; text: string }>; isError?: boolean } {
-  const ok = (v: unknown) => ({ content: [{ type: "text" as const, text: text(v) }] });
+  const ok = (v: unknown, hint = "ask for a narrower path") => ({ content: [{ type: "text" as const, text: text(v, hint) }] });
   const fail = (msg: string) => ({ content: [{ type: "text" as const, text: msg }], isError: true });
   let outputs;
   try {
@@ -98,21 +101,26 @@ export function callTool(out: string, name: string, args: Record<string, unknown
     }
     case "list_findings": {
       const kind = args.kind === "fix" || args.kind === "report" ? args.kind : undefined;
-      const limit = typeof args.limit === "number" && args.limit > 0 ? Math.floor(args.limit) : undefined;
-      const list = findings.findings.filter((f) => !kind || f.kind === kind).slice(0, limit);
+      const limit = typeof args.limit === "number" && args.limit > 0 ? Math.floor(args.limit) : FINDINGS_PAGE;
+      const offset = typeof args.offset === "number" && args.offset > 0 ? Math.floor(args.offset) : 0;
+      const all = findings.findings.filter((f) => !kind || f.kind === kind);
+      const list = all.slice(offset, offset + limit);
       return ok({
         repo: findings.repo,
         window: findings.window,
         totals: findings.totals,
+        total: all.length,
+        offset,
+        nextOffset: offset + list.length < all.length ? offset + list.length : null,
         findings: list.map((f) => ({ id: f.id, kind: f.kind, title: f.title, minutesPer30d: f.savings.minutesPer30d, usdPer30d: f.savings.usdPer30d, confidence: f.confidence, summary: f.summary })),
         skipped: findings.skipped,
         notTriggered: findings.notTriggered,
-      });
+      }, "ask for a smaller limit and page with offset");
     }
     case "explain_finding": {
       const id = String(args.id ?? "");
       const result = explain(findings, id, metrics);
-      return result ? ok(result) : fail(`No finding or rule "${id}". Known ids: ${findings.findings.map((f) => f.id).join(", ")}`);
+      return result ? ok(result, "ask for a single finding id instead of a rule id") : fail(`No finding or rule "${id}". Known ids: ${findings.findings.map((f) => f.id).join(", ")}`);
     }
     default:
       return fail(`Unknown tool "${name}"`);

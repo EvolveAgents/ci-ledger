@@ -185,7 +185,7 @@ Put a `ci-ledger.config.json` in the working directory, or pass `--config`. Obje
 | --- | --- |
 | `get_summary` | Window, estimate vs billing, model error and confidence, savings totals, top fixes |
 | `get_metric` | Any value in `metrics.json` by path, such as `model.errorPct` or `revisions.bySize["1200+"]` |
-| `list_findings` | Ranked findings (optionally only fixes or reports), plus skipped rules |
+| `list_findings` | Ranked findings (optionally only fixes or reports), 50 per page with `offset` and `nextOffset`, plus skipped rules |
 | `explain_finding` | Evidence, savings basis, fix and YAML sketch for a finding or rule id |
 
 It speaks MCP protocol revisions 2024-11-05 through 2025-11-25. To add it to Claude Code:

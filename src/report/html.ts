@@ -30,7 +30,8 @@ function bars(points: Array<{ label: string; value: number }>, path: string): st
       return `<g><title>${esc(p.label)}: ${num(p.value)} min</title><rect x="${i * (w + 8)}" y="${h - 18 - bh}" width="${w}" height="${bh}" rx="3" class="bar"/><text x="${i * (w + 8) + w / 2}" y="${h - 4}" text-anchor="middle" class="axis">${esc(p.label.slice(-3))}</text></g>`;
     })
     .join("");
-  return `<svg role="img" aria-label="Estimated billable minutes per week (${esc(path)})" viewBox="0 0 ${points.length * (w + 8)} ${h}" width="${points.length * (w + 8)}" height="${h}">${body}</svg>`;
+  // Wrapped like the tables, so a long window scrolls inside the chart instead of widening the page.
+  return `<div class="scroll"><svg role="img" aria-label="Estimated billable minutes per week (${esc(path)})" viewBox="0 0 ${points.length * (w + 8)} ${h}" width="${points.length * (w + 8)}" height="${h}">${body}</svg></div>`;
 }
 
 function findingCard(f: Finding, i: number): string {
