@@ -9,7 +9,7 @@ import { runFindings } from "../src/findings/index.js";
 import { savings } from "../src/findings/util.js";
 import { callTool } from "../src/mcp/server.js";
 import { buildMetrics, type Metrics } from "../src/metrics/index.js";
-import { parseWorkflow } from "../src/model/classify.js";
+import { normalizeDir, parseWorkflow } from "../src/model/classify.js";
 import { renderReport } from "../src/report/html.js";
 import { explainFinding } from "../src/report/text.js";
 import type { Dataset, Run } from "../src/types.js";
@@ -201,4 +201,17 @@ test("list_findings pages with offset and nextOffset", async () => {
   const last = page({ offset: first.total - 1 });
   assert.equal(last.findings.length, 1);
   assert.equal(last.nextOffset, null);
+});
+
+test("equivalent directory spellings compare equal", () => {
+  for (const root of ["", ".", "./", "/".slice(1)]) assert.equal(normalizeDir(root), "");
+  for (const app of ["app", "./app", "app/", "./app/.", "app/web/.."]) assert.equal(normalizeDir(app), "app");
+  assert.equal(normalizeDir("/srv/./app/"), "/srv/app");
+  const dirs = (wd: string | null) =>
+    parseWorkflow({
+      path: "w.yml",
+      content: ["on: pull_request", "jobs:", "  t:", "    runs-on: ubuntu-latest", "    steps:", `      - run: npm test${wd === null ? "" : `\n        working-directory: ${wd}`}`].join("\n"),
+    }).jobs[0]!.dirs;
+  assert.deepEqual(dirs("."), dirs(null), "explicit . is the checkout root");
+  assert.deepEqual(dirs("./app"), dirs("app/"));
 });

@@ -90,6 +90,17 @@ export function parseWorkflow(file: WorkflowFile): WorkflowInfo {
   return info;
 }
 
+/** One spelling per directory: "", ".", "./" are the checkout root, and "./app/", "app" and "app/x/.." are "app". */
+export function normalizeDir(dir: string): string {
+  const parts: string[] = [];
+  for (const part of dir.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === ".." && parts.length && parts[parts.length - 1] !== "..") parts.pop();
+    else parts.push(part);
+  }
+  return (dir.startsWith("/") ? "/" : "") + parts.join("/");
+}
+
 function str(v: unknown): string | undefined {
   return typeof v === "string" ? v : undefined;
 }
@@ -115,19 +126,19 @@ function extract(doc: Record<string, unknown>, info: WorkflowInfo): void {
   for (const [id, job] of Object.entries(jobs)) {
     if (!job || typeof job !== "object") continue;
     const steps = (Array.isArray(job.steps) ? job.steps : []).filter((s): s is Record<string, unknown> => !!s && typeof s === "object");
-    const jobDir = runDefaults(job.defaults) ?? runDefaults(doc.defaults) ?? "";
+    const jobDir = normalizeDir(runDefaults(job.defaults) ?? runDefaults(doc.defaults) ?? "");
     const commands: string[] = [];
     const dirs: string[] = [];
     for (const s of steps) {
       if (typeof s.run !== "string") continue;
-      let dir = str(s["working-directory"]) ?? jobDir;
+      let dir = normalizeDir(str(s["working-directory"]) ?? jobDir);
       for (const raw of s.run.split("\n")) {
         const c = raw.trim().replace(/\s+/g, " ");
         if (!c || c.startsWith("#")) continue;
         commands.push(c);
         dirs.push(dir);
         const cd = c.match(/^cd\s+([^\s;&|]+)$/);
-        if (cd) dir = cd[1]!.startsWith("/") || !dir ? cd[1]! : `${dir}/${cd[1]}`;
+        if (cd) dir = normalizeDir(cd[1]!.startsWith("/") || !dir ? cd[1]! : `${dir}/${cd[1]}`);
       }
     }
     info.jobs.push({
