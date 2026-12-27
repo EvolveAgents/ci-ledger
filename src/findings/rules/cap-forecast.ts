@@ -14,9 +14,13 @@ export const capForecast: Rule = {
   description:
     "Projects month-to-date Actions minutes to the end of the month and gives the date they cross the plan's included minutes and the spending limit (set both in ci-ledger.config.json under billing).",
   detect(m, config) {
-    if (!m.model.privateRepo) return { status: "not-triggered", reason: "public repository: standard GitHub-hosted runner minutes are free" };
     const included = config.billing.includedMinutes;
     const mtd = m.billing.monthToDate;
+    // The cap is org-wide. With billing, forecast it whatever this repo's visibility; without billing, a
+    // public repo's own minutes are free and say nothing about the cap.
+    if (!mtd && !m.model.privateRepo) {
+      return { status: "not-triggered", reason: "public repository and no billing data: this repo's standard-runner minutes are free, and the org-wide cap needs the billing API" };
+    }
     const month = m.window.until.slice(0, 7);
     const rollup = m.rollups.monthly.find((r) => r.period === month);
     const used = mtd ? mtd.orgMinutes : rollup?.estimatedBillable ?? 0;
@@ -24,7 +28,9 @@ export const capForecast: Rule = {
     const total = daysInMonth(month);
     const perDay = used / Math.max(1, daysElapsed);
     const projected = round(perDay * total, 0);
-    const rate = m.model.rates[0]?.perMinute ?? 0;
+    // The estimate's blended $/minute (Linux, Windows and macOS mixed) on private repos, else the first rate.
+    const blended = m.model.privateRepo && m.model.estimatedUsd && m.model.estimatedBillableMinutes > 0 ? m.model.estimatedUsd / m.model.estimatedBillableMinutes : null;
+    const rate = blended ?? m.model.rates[0]?.perMinute ?? 0;
     const limitMinutes = config.billing.spendingLimitUsd !== null && rate > 0 ? config.billing.spendingLimitUsd / rate : null;
     const cap = included === null ? null : included + (limitMinutes ?? 0);
     const crossDay = (threshold: number) => (perDay > 0 && threshold > used ? Math.ceil((threshold - used) / perDay) : threshold <= used ? 0 : null);

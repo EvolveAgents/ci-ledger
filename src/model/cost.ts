@@ -45,11 +45,17 @@ export function runCost(jobs: readonly Job[], rates: RateTable): RunCost {
   return { billable, real, roundingWaste: billable - real, bySku };
 }
 
-/** USD for minutes by SKU; self-hosted and unpriced SKUs cost nothing here. Public repos use free standard runners. */
+/**
+ * USD for minutes by SKU; self-hosted and unpriced SKUs cost nothing here. Public repos run standard
+ * runners free, but larger runners (rates marked `larger`) are billed on public repos too.
+ */
 export function priceOf(bySku: Record<string, number>, rates: RateTable, isPrivate: boolean): number {
-  if (!isPrivate) return 0;
-  return sum(Object.entries(bySku).map(([sku, minutes]) => minutes * (rates.runners.find((r) => r.sku === sku)?.perMinute ?? 0)));
+  return sum(Object.entries(bySku).map(([sku, minutes]) => {
+    const rate = rates.runners.find((r) => r.sku === sku);
+    return rate && (isPrivate || rate.larger) ? minutes * rate.perMinute : 0;
+  }));
 }
+
 
 export interface StratumRow {
   stratum: string;
@@ -74,6 +80,16 @@ export interface Estimate {
     /** Outliers without jobs: not in the estimate, reported so the gap is visible. */
     uncosted: { runs: number; wallMinutes: number };
   };
+  /** Earlier attempts of re-run workflows, which strata and outliers (latest attempt only) leave out. */
+  earlierAttempts: {
+    /** Billable minutes per run id. */
+    byRun: Record<string, number>;
+    runs: number;
+    billableMinutes: number;
+    roundingWasteMinutes: number;
+    /** Re-run workflows whose earlier attempts were not collected. */
+    uncostedRuns: number;
+  };
   totals: {
     billableMinutes: number;
     roundingWasteMinutes: number;
@@ -86,7 +102,9 @@ export interface Estimate {
 
 /**
  * Per stratum: mean sampled billable minutes per run x the stratum's run count. Outliers are added
- * exactly from their own jobs. Strata too small to sample are reported separately, not estimated.
+ * exactly from their own jobs. Strata smaller than minStratumRuns are fetched whole, so their rows are
+ * exact; strata whose jobs could not be fetched are reported separately, not estimated. Strata and
+ * outliers cost the latest attempt; earlier attempts of re-run workflows are added exactly on top.
  */
 export function estimateBillable(data: Dataset, config: Config): Estimate {
   const plan = planSample(data.runs, { ...config.sampling, outlierMinutes: config.outlierMinutes });
@@ -100,7 +118,8 @@ export function estimateBillable(data: Dataset, config: Config): Estimate {
   for (const [stratum, ids] of [...plan.strata.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const costs = ids.filter((id) => data.jobs[String(id)]).map((id) => runCost(data.jobs[String(id)]!, config.rates));
     const first = byId.get(ids[0]!)!;
-    if (ids.length < config.sampling.minStratumRuns || costs.length === 0) {
+    // Small strata are fetched whole (see planSample), so their mean is exact; a stratum is left out only when no jobs came back.
+    if (costs.length === 0) {
       unsampledRows.push({ stratum, runs: ids.length, wallMinutes: round(sum(ids.map((id) => wallMinutes(byId.get(id)!) ?? 0)), 1) });
       continue;
     }
@@ -138,8 +157,25 @@ export function estimateBillable(data: Dataset, config: Config): Estimate {
     }
     outlierRuns.push({ id: run.id, workflow: run.name, event: run.event, wallMinutes: round(wall, 1), billable: cost?.billable ?? null });
   }
+  const earlierByRun: Record<string, number> = {};
+  let earlierBillable = 0;
+  let earlierWaste = 0;
+  let uncostedReruns = 0;
+  for (const run of data.runs) {
+    if (run.runAttempt <= 1 || run.status !== "completed") continue;
+    const jobs = data.earlierAttemptJobs?.[String(run.id)];
+    if (!jobs) {
+      uncostedReruns++;
+      continue;
+    }
+    const cost = runCost(jobs, config.rates);
+    earlierByRun[String(run.id)] = cost.billable;
+    earlierBillable += cost.billable;
+    earlierWaste += cost.roundingWaste;
+    addSku(cost.bySku, 1);
+  }
   const priced = Object.fromEntries(Object.entries(bySku).map(([s, m]) => [s, round(m, 1)]));
-  const billableMinutes = round(sum(rows.map((r) => r.estimatedBillable)) + outlierBillable, 1);
+  const billableMinutes = round(sum(rows.map((r) => r.estimatedBillable)) + outlierBillable + earlierBillable, 1);
   return {
     strata: rows,
     unsampled: {
@@ -156,9 +192,16 @@ export function estimateBillable(data: Dataset, config: Config): Estimate {
         wallMinutes: round(sum(outlierRuns.filter((o) => o.billable === null).map((o) => o.wallMinutes)), 1),
       },
     },
+    earlierAttempts: {
+      byRun: earlierByRun,
+      runs: Object.keys(earlierByRun).length,
+      billableMinutes: round(earlierBillable, 1),
+      roundingWasteMinutes: round(earlierWaste, 1),
+      uncostedRuns: uncostedReruns,
+    },
     totals: {
       billableMinutes,
-      roundingWasteMinutes: round(sum(rows.map((r) => r.estimatedRoundingWaste)) + outlierWaste, 1),
+      roundingWasteMinutes: round(sum(rows.map((r) => r.estimatedRoundingWaste)) + outlierWaste + earlierWaste, 1),
       selfHostedMinutes: priced[SELF_HOSTED] ?? 0,
       unpricedMinutes: priced[UNPRICED] ?? 0,
       bySku: priced,

@@ -96,7 +96,16 @@ export function fakeGitHub(world: World, options: FakeOptions = {}): FetchLike {
     if (path === `${base}/actions/runs`) {
       const [from, to] = createdRange(url.searchParams.get("created") ?? "1970-01-01..2999-12-31");
       const matching = world.runs.filter((r) => r.created_at >= from && r.created_at <= to).slice(0, cap);
-      return paginate(url, matching.map(({ jobs: _jobs, earlierAttemptMinutes: _e, ...run }) => run), (page, total) => ({ total_count: total, workflow_runs: page }));
+      return paginate(url, matching.map(({ jobs: _jobs, earlierAttemptMinutes: _e, earlierJobs: _ej, ...run }) => run), (page, total) => ({ total_count: total, workflow_runs: page }));
+    }
+    const attemptMatch = path.match(/\/actions\/runs\/(\d+)\/attempts\/(\d+)\/jobs$/);
+    if (attemptMatch) {
+      // The world keeps one earlier attempt per re-run: the same jobs as they first ran, which failed.
+      const run = runsById.get(Number(attemptMatch[1]));
+      const attempt = Number(attemptMatch[2]);
+      if (!run || attempt < 1 || attempt >= run.run_attempt) return fail(404, "Not Found");
+      const jobs = run.earlierJobs.map((j) => ({ ...j, id: j.id * 10 + attempt, run_attempt: attempt }));
+      return paginate(url, jobs, (page, total) => ({ total_count: total, jobs: page }));
     }
     const jobsMatch = path.match(/\/actions\/runs\/(\d+)\/jobs$/);
     if (jobsMatch) {

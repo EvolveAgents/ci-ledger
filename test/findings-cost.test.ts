@@ -90,3 +90,15 @@ test("folding short jobs saves the separate round-ups and their setup steps, and
   assert.equal(fold([job("a", 20), job("b", 20)]), 1);
   assert.equal(fold([job("build", 170), job("test", 330)]), 0);
 });
+
+test("the org cap forecast runs for a public repo when billing is available, and not without it", async () => {
+  const config = { ...defaultConfig(), billing: { includedMinutes: 3000, spendingLimitUsd: 10 } };
+  const data = await syntheticDataset();
+  const pub = { ...data, repo: { ...data.repo, private: false } };
+  const m = buildMetrics(pub, config, now);
+  assert.ok(runFindings(m, config, now).findings.some((f) => f.id === "cap-forecast"), "org-wide billing drives the forecast");
+  const noBilling = await syntheticDataset({ billing: false });
+  const m2 = buildMetrics({ ...noBilling, repo: { ...noBilling.repo, private: false } }, config, now);
+  const cap = runFindings(m2, config, now).notTriggered.find((n) => n.ruleId === "cap-forecast");
+  assert.match(cap?.reason ?? "", /public repository and no billing data/);
+});

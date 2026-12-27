@@ -24,6 +24,8 @@ export interface WRun {
   jobs: WJob[];
   /** Billable minutes of earlier attempts, which `filter=latest` does not return. */
   earlierAttemptMinutes: number;
+  /** Jobs of the earlier (failed) attempt as they ran, before any later cancellation trims the latest attempt. */
+  earlierJobs: WJob[];
 }
 export type WEvent =
   | { type: "queue_added" | "merged" | "force_pushed" | "review_dismissed"; at: string }
@@ -222,6 +224,7 @@ export function buildWorld(options: WorldOptions = {}): World {
     });
     const rerun = conclusion === "failure" && event === "pull_request" && chance(0.25);
     const earlier = rerun ? jobs.reduce((m, j) => m + Math.ceil((Date.parse(j.completed_at) - Date.parse(j.started_at)) / 60_000), 0) : 0;
+    const earlierJobs: WJob[] = rerun ? jobs.map((j) => ({ ...j, steps: j.steps.map((st) => ({ ...st })) })) : [];
     if (rerun) {
       for (const j of jobs) j.conclusion = "success";
       conclusion = "success";
@@ -231,7 +234,7 @@ export function buildWorld(options: WorldOptions = {}): World {
       created_at: iso(at), run_started_at: iso(at), updated_at: iso(t + 4000),
       actor: { login: o.actor ?? "dev-c" }, triggering_actor: { login: o.actor ?? "dev-c" },
       pull_requests: (o.prs ?? []).map((number) => ({ number, base: { repo: { id: repoId } } })),
-      repository: { id: repoId }, jobs, earlierAttemptMinutes: earlier };
+      repository: { id: repoId }, jobs, earlierAttemptMinutes: earlier, earlierJobs };
     runs.push(run);
     return run;
   };

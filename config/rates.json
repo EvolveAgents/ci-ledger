@@ -1,5 +1,5 @@
 {
-  "$comment": "Per-minute list prices for GitHub-hosted runners, in USD. Edit or override with `rates` in ci-ledger.config.json. Labels are matched case-insensitively against a job's runner labels; the first entry with a matching label wins. Jobs on self-hosted runners are counted but never priced.",
+  "$comment": "Per-minute list prices for GitHub-hosted runners, in USD. Edit or override with `rates` in ci-ledger.config.json. Labels are matched case-insensitively against a job's runner labels; the first entry with a matching label wins. Standard runners are free on public repositories; entries marked `larger` are billed on public repositories too. Larger Linux and Windows runners use labels each organization names itself, so add them in your config. Jobs on self-hosted runners are counted but never priced.",
   "currency": "USD",
   "effective": "2026-01-01",
   "source": "https://docs.github.com/en/billing/reference/actions-runner-pricing",
@@ -9,6 +9,50 @@
       "os": "linux",
       "perMinute": 0.006,
       "labels": ["ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04"]
+    },
+    {
+      "sku": "linux-1-core",
+      "os": "linux",
+      "perMinute": 0.002,
+      "labels": ["ubuntu-slim"]
+    },
+    {
+      "sku": "linux-2-core-arm",
+      "os": "linux",
+      "perMinute": 0.005,
+      "labels": ["ubuntu-24.04-arm", "ubuntu-22.04-arm"]
+    },
+    {
+      "sku": "windows-2-core",
+      "os": "windows",
+      "perMinute": 0.01,
+      "labels": ["windows-latest", "windows-2025", "windows-2022"]
+    },
+    {
+      "sku": "windows-2-core-arm",
+      "os": "windows",
+      "perMinute": 0.01,
+      "labels": ["windows-11-arm"]
+    },
+    {
+      "sku": "macos-large",
+      "os": "macos",
+      "perMinute": 0.077,
+      "larger": true,
+      "labels": ["macos-latest-large", "macos-26-large", "macos-15-large", "macos-14-large", "macos-13-large"]
+    },
+    {
+      "sku": "macos-xlarge",
+      "os": "macos",
+      "perMinute": 0.102,
+      "larger": true,
+      "labels": ["macos-latest-xlarge", "macos-26-xlarge", "macos-15-xlarge", "macos-14-xlarge", "macos-13-xlarge"]
+    },
+    {
+      "sku": "macos",
+      "os": "macos",
+      "perMinute": 0.062,
+      "labels": ["macos-latest", "macos-26", "macos-15", "macos-15-intel", "macos-14", "macos-13"]
     }
   ]
 }

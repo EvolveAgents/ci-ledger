@@ -301,6 +301,12 @@ export function billableSection(ctx: Context) {
     strata: estimate.strata,
     unsampled: estimate.unsampled,
     outliers: estimate.outliers,
+    earlierAttempts: {
+      runs: estimate.earlierAttempts.runs,
+      billableMinutes: estimate.earlierAttempts.billableMinutes,
+      roundingWasteMinutes: estimate.earlierAttempts.roundingWasteMinutes,
+      uncostedRuns: estimate.earlierAttempts.uncostedRuns,
+    },
     totals: estimate.totals,
     comparison,
     jobQueueWaitSeconds: distribution(queueWait, 1),

@@ -101,14 +101,15 @@ Some tokens and proxies block GraphQL. CI Ledger then switches to the REST timel
 ## How the cost model works
 
 1. GitHub bills each job rounded up to a whole minute, so a job's billable minutes are `ceil(duration)`. A run's billable minutes are the sum over its jobs, and rounding waste is billed minutes minus real minutes.
-2. Runs are grouped into strata, one per (normalized workflow name, event). Each stratum with at least 5 runs gets up to 12 runs sampled with a seeded RNG, so a rerun picks the same runs. Its estimate is the mean sampled billable minutes per run × its run count. Runs from smaller strata are reported separately and left out of the estimate.
+2. Runs are grouped into strata, one per (normalized workflow name, event). Each stratum with at least 5 runs gets up to 12 runs sampled with a seeded RNG, so a rerun picks the same runs. Its estimate is the mean sampled billable minutes per run × its run count. A stratum with fewer than 5 runs has every run fetched, so its row is exact.
 3. Runs with a wall time of 120 minutes or more are outliers. Their jobs are fetched and added exactly.
-4. When billing usage is available, the estimate is compared with the actual minutes for that repository and window, and the error in % is on page one.
-5. Prices come from [`config/rates.json`](config/rates.json), not from code. It ships with Linux 2-core at $0.006 a minute (GitHub's list price since 2026-01-01). Add rows for the other runner types you use, or they are counted as unpriced. Public repositories use standard runners for free.
+4. Earlier attempts of re-run workflows are billed too, but `filter=latest` leaves them out. Their jobs are fetched for every re-run workflow (the newest 500) and added exactly on top of the strata.
+5. When billing usage is available, the estimate is compared with the actual minutes for that repository and window, and the error in % is on page one.
+6. Prices come from [`config/rates.json`](config/rates.json), not from code. It ships with GitHub's list prices (since 2026-01-01) for the standard Linux, Windows and macOS runners, by their `runs-on` labels, plus the `-large` and `-xlarge` macOS runners. Public repositories use standard runners for free, but larger runners are billed there too. Larger Linux and Windows runners carry labels each organization names, so add rows for yours, or they are counted as unpriced.
 
 Known limits:
 
-- Jobs come from `filter=latest`, so earlier attempts of re-run workflows are not in the estimate.
+- Earlier attempts are fetched for the newest 500 re-run workflows only; the rest are listed as uncosted (`billable.earlierAttempts.uncostedRuns`).
 - The cache reuses a completed day for 24 hours, so an interrupted audit resumes. After that, days still inside GitHub's 30-day re-run window are refetched, and cached jobs are refetched when a run has a newer attempt.
 - Outliers beyond `sampling.maxOutlierRuns` (50) have no jobs fetched. They are reported as uncosted rather than estimated.
 - Required-check failure rates come from sampled jobs.

@@ -4,10 +4,13 @@ import { GitHubClient, type FetchLike } from "../github/client.js";
 import { planSample } from "../model/strata.js";
 import type { Dataset } from "../types.js";
 import { collectBilling } from "./billing.js";
-import { collectJobs } from "./jobs.js";
+import { collectEarlierAttempts, collectJobs } from "./jobs.js";
 import { collectPrs } from "./prs.js";
 import { collectRepo, collectSetup, collectWorkflows } from "./repo.js";
 import { collectRuns } from "./runs.js";
+
+/** Re-run workflows whose earlier attempts are fetched, newest first: one jobs call per earlier attempt. */
+export const MAX_RERUN_RUNS = 500;
 
 export interface CollectOptions {
   repo: string;
@@ -56,6 +59,14 @@ export async function collect(options: CollectOptions): Promise<Dataset> {
   if (missing.length) notes.push(`jobs missing for ${missing.length} sampled runs`);
   log(`jobs for ${Object.keys(jobs).length} runs (${plan.sampledRunIds.length} sampled, ${plan.outlierRunIds.length} outlier runs)`);
 
+  // Earlier attempts are billed but missing from filter=latest; fetch them for every re-run workflow (newest first, capped).
+  const reruns = runs.runs.filter((r) => r.runAttempt > 1 && r.status === "completed").sort((a, b) => b.id - a.id);
+  const rerunsFetched = reruns.slice(0, MAX_RERUN_RUNS);
+  if (reruns.length > MAX_RERUN_RUNS) notes.push(`${reruns.length} re-run workflows; earlier attempts fetched for the newest ${MAX_RERUN_RUNS} only`);
+  const earlier = await collectEarlierAttempts(gh, cache, repo, rerunsFetched, { offline, log });
+  if (earlier.missing.length) notes.push(`earlier attempts missing for ${earlier.missing.length} re-run workflows; their earlier minutes are not in the estimate`);
+  if (reruns.length) log(`earlier attempts for ${Object.keys(earlier.jobs).length} of ${reruns.length} re-run workflows`);
+
   const prs = await collectPrs(gh, cache, repo, window, { offline, rest: options.forceRest, staleDays: config.staleDays, now: options.now, log });
   notes.push(...prs.notes);
   log(`${prs.prs.length} pull requests (${prs.source})`);
@@ -77,6 +88,7 @@ export async function collect(options: CollectOptions): Promise<Dataset> {
     collectedAt: (options.now ?? new Date()).toISOString(),
     runs: runs.runs,
     jobs,
+    earlierAttemptJobs: earlier.jobs,
     sampledRunIds: plan.sampledRunIds.filter((id) => jobs[String(id)]),
     outlierRunIds: plan.outlierRunIds.filter((id) => jobs[String(id)]),
     prs: prs.prs,

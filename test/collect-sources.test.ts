@@ -33,7 +33,7 @@ test("normalized workflow names merge digit variants", () => {
   assert.equal(normalizeWorkflowName("Node 22 Tests"), "node # tests");
 });
 
-test("planSample stratifies by workflow and event, caps at 12, skips small strata and outliers", () => {
+test("planSample stratifies by workflow and event, caps at 12, fetches small strata whole and skips outliers", () => {
   const runs = [
     ...Array.from({ length: 30 }, (_, i) => run(i + 1, "CI", "pull_request", 5)),
     ...Array.from({ length: 4 }, (_, i) => run(100 + i, "CI", "push", 5)),
@@ -45,8 +45,8 @@ test("planSample stratifies by workflow and event, caps at 12, skips small strat
   assert.equal(plan.strata.get("ci|push")?.length, 4);
   assert.deepEqual(plan.outlierRunIds, [300]);
   const sampled = new Set(plan.sampledRunIds);
-  assert.equal(plan.sampledRunIds.length, 12 + 6);
-  assert.ok(![100, 101, 102, 103].some((id) => sampled.has(id)));
+  assert.equal(plan.sampledRunIds.length, 12 + 4 + 6);
+  assert.ok([100, 101, 102, 103].every((id) => sampled.has(id)), "a stratum under minStratumRuns is fetched whole");
   assert.ok(!sampled.has(300));
   assert.deepEqual(planSample([...runs].reverse(), sampling).sampledRunIds, plan.sampledRunIds);
   assert.notDeepEqual(planSample(runs, { ...sampling, seed: "other" }).sampledRunIds, plan.sampledRunIds);
