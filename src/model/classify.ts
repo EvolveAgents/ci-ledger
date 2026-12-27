@@ -48,6 +48,10 @@ export interface JobInfo {
   steps: number;
   /** `run:` commands, whitespace-collapsed, one per line of each run block. */
   commands: string[];
+  /** dirs[i] is the directory commands[i] runs in: working-directory, then any earlier `cd` in its run block. */
+  dirs: string[];
+  /** The job has a strategy matrix, so one definition runs in several environments. */
+  matrix: boolean;
   usesReusableWorkflow: boolean;
 }
 
@@ -77,13 +81,36 @@ function concurrencyOf(v: unknown): WorkflowInfo["concurrency"] {
 /** Triggers, concurrency and job structure of a workflow file. Never throws; parse errors are recorded. */
 export function parseWorkflow(file: WorkflowFile): WorkflowInfo {
   const info: WorkflowInfo = { path: file.path, name: file.path.split("/").pop() ?? file.path, triggers: {}, concurrency: null, jobs: [] };
-  let doc: Record<string, unknown>;
   try {
-    doc = (parse(file.content) ?? {}) as Record<string, unknown>;
+    extract((parse(file.content) ?? {}) as Record<string, unknown>, info);
   } catch (err) {
+    // Malformed YAML, or a document whose shape the extraction does not expect.
     info.parseError = err instanceof Error ? err.message.split("\n")[0] : String(err);
-    return info;
   }
+  return info;
+}
+
+/** One spelling per directory: "", ".", "./" are the checkout root, and "./app/", "app" and "app/x/.." are "app". */
+export function normalizeDir(dir: string): string {
+  const parts: string[] = [];
+  for (const part of dir.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === ".." && parts.length && parts[parts.length - 1] !== "..") parts.pop();
+    else parts.push(part);
+  }
+  return (dir.startsWith("/") ? "/" : "") + parts.join("/");
+}
+
+function str(v: unknown): string | undefined {
+  return typeof v === "string" ? v : undefined;
+}
+
+function runDefaults(v: unknown): string | undefined {
+  const run = v && typeof v === "object" ? (v as { run?: unknown }).run : undefined;
+  return run && typeof run === "object" ? str((run as Record<string, unknown>)["working-directory"]) : undefined;
+}
+
+function extract(doc: Record<string, unknown>, info: WorkflowInfo): void {
   if (typeof doc.name === "string") info.name = doc.name;
   const on = doc.on ?? doc.true;
   if (typeof on === "string") info.triggers[on] = null;
@@ -98,11 +125,22 @@ export function parseWorkflow(file: WorkflowFile): WorkflowInfo {
   const jobs = (doc.jobs ?? {}) as Record<string, Record<string, unknown>>;
   for (const [id, job] of Object.entries(jobs)) {
     if (!job || typeof job !== "object") continue;
-    const steps = Array.isArray(job.steps) ? (job.steps as Array<Record<string, unknown>>) : [];
-    const commands = steps
-      .flatMap((s) => (typeof s.run === "string" ? s.run.split("\n") : []))
-      .map((c) => c.trim().replace(/\s+/g, " "))
-      .filter((c) => c && !c.startsWith("#"));
+    const steps = (Array.isArray(job.steps) ? job.steps : []).filter((s): s is Record<string, unknown> => !!s && typeof s === "object");
+    const jobDir = normalizeDir(runDefaults(job.defaults) ?? runDefaults(doc.defaults) ?? "");
+    const commands: string[] = [];
+    const dirs: string[] = [];
+    for (const s of steps) {
+      if (typeof s.run !== "string") continue;
+      let dir = normalizeDir(str(s["working-directory"]) ?? jobDir);
+      for (const raw of s.run.split("\n")) {
+        const c = raw.trim().replace(/\s+/g, " ");
+        if (!c || c.startsWith("#")) continue;
+        commands.push(c);
+        dirs.push(dir);
+        const cd = c.match(/^cd\s+([^\s;&|]+)$/);
+        if (cd) dir = normalizeDir(cd[1]!.startsWith("/") || !dir ? cd[1]! : `${dir}/${cd[1]}`);
+      }
+    }
     info.jobs.push({
       id,
       name: typeof job.name === "string" ? job.name : id,
@@ -110,10 +148,11 @@ export function parseWorkflow(file: WorkflowFile): WorkflowInfo {
       needs: asList(job.needs),
       steps: steps.length,
       commands,
+      dirs,
+      matrix: !!job.strategy && typeof job.strategy === "object" && "matrix" in job.strategy,
       usesReusableWorkflow: typeof job.uses === "string",
     });
   }
-  return info;
 }
 
 /** Whether a check-run name reported by a job satisfies a required check context. */

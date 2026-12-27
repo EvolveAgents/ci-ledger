@@ -13,10 +13,12 @@ export const helperFanout: Rule = {
       const wi = m.workflows.findIndex((w) => w.path === file.path);
       const row = m.workflows[wi];
       if (!row) continue;
-      const retrigger = row.sameHeadRetriggers.estimatedBillable;
       // workflow_run helpers fire after every run of the parent, on every branch. Guarding them to the
-      // default branch removes the rest (an assumption, hence low confidence).
-      const offDefault = file.helperTriggers.includes("workflow_run") ? row.runs - row.defaultBranchRuns : 0;
+      // default branch removes the rest (an assumption, hence low confidence). Those off-default runs
+      // already include any off-default retriggers, so only retriggers on the default branch are added.
+      const chainedHelper = file.helperTriggers.includes("workflow_run");
+      const retrigger = chainedHelper ? row.sameHeadRetriggers.onDefaultBranch.estimatedBillable : row.sameHeadRetriggers.estimatedBillable;
+      const offDefault = chainedHelper ? row.runs - row.defaultBranchRuns : 0;
       const chained = offDefault * (row.meanBillable ?? 0);
       const minutes = retrigger + chained;
       if (minutes < 5) continue;
@@ -41,7 +43,7 @@ export const helperFanout: Rule = {
           ev(`Runs on ${m.repo.defaultBranch}`, row.defaultBranchRuns, `workflows[${wi}].defaultBranchRuns`),
           ev("Helper triggers", file.helperTriggers.join(", "), `workflowFiles[${fi}].helperTriggers`),
         ],
-        savings: savings(m, minutes, "Billable minutes (est.) of runs on an already-checked head, plus, for workflow_run helpers, runs that followed a parent run off the default branch, assuming the helper only matters there."),
+        savings: savings(m, minutes, "Billable minutes (est.) of runs on an already-checked head, plus, for workflow_run helpers, runs that followed a parent run off the default branch, assuming the helper only matters there. A run in both groups is counted once."),
         confidence: withModel(m, chained > retrigger ? "low" : "medium"),
         fix: {
           summary: "Trigger only on the activity types the workflow needs, merge helpers into one workflow, and guard jobs with `if:`.",

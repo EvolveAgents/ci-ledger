@@ -39,8 +39,10 @@ function superseded(ctx: Context, runs: Run[]) {
     list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     for (let i = 0; i + 1 < list.length; i++) {
       const older = list[i]!;
-      const newer = list[i + 1]!;
-      if (older.headSha === newer.headSha || older.conclusion === "cancelled") continue;
+      if (older.conclusion === "cancelled") continue;
+      // The first later run on a different head; same-head retriggers in between must not hide it.
+      const newer = list.slice(i + 1).find((r) => r.headSha !== older.headSha);
+      if (!newer) continue;
       const overlap = minutesBetween(newer.createdAt, older.updatedAt);
       if (overlap !== null && overlap > 0) {
         count++;
@@ -96,7 +98,15 @@ export function workflowsSection(ctx: Context) {
       estimatedBillable: round(billableOf(ctx, estimated), 1),
       meanBillable: estimated.length ? round(billableOf(ctx, estimated) / estimated.length, 2) : null,
       meanReal: meanReal(ctx, runs[0]!.name),
-      sameHeadRetriggers: { runs: repeats.length, estimatedBillable: round(billableOf(ctx, repeats), 1) },
+      sameHeadRetriggers: {
+        runs: repeats.length,
+        estimatedBillable: round(billableOf(ctx, repeats), 1),
+        // The part on the default branch, for rules that already count every off-default run.
+        onDefaultBranch: {
+          runs: repeats.filter((r) => r.headBranch === ctx.data.repo.defaultBranch).length,
+          estimatedBillable: round(billableOf(ctx, repeats.filter((r) => r.headBranch === ctx.data.repo.defaultBranch)), 1),
+        },
+      },
       superseded: superseded(ctx, runs),
       failedRunMinutesP50: distribution(runs.filter(failed).map((r) => ctx.wall.get(r.id) ?? 0)).p50,
     });
@@ -123,8 +133,11 @@ export function workflowFilesSection(ctx: Context) {
         name: j.name,
         runsOn: j.runsOn,
         steps: j.steps,
+        matrix: j.matrix,
         commands: j.commands.slice(0, 20),
         testCommands: j.commands.filter((cmd) => TEST_COMMAND.test(cmd)),
+        /** testDirs[i] is the directory testCommands[i] runs in ("" for the checkout root). */
+        testDirs: j.commands.flatMap((cmd, i) => (TEST_COMMAND.test(cmd) ? [j.dirs[i] ?? ""] : [])),
       })),
       ...(info.parseError ? { parseError: info.parseError } : {}),
     };

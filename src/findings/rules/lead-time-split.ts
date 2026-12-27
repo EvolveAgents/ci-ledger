@@ -5,18 +5,21 @@ export const leadTimeSplit: Rule = {
   id: "lead-time-split",
   title: "Where PR lead time goes",
   description:
-    "Splits created-to-merged time into stages (before the first queue entry or approval, and from there to merge) and points at the slowest stage. It saves hours of waiting rather than billed minutes.",
+    "Splits created-to-merged time into stages (before the first queue entry or the last human approval, and from there to merge), each measured per PR, and points at the stage with the longest median. It saves hours of waiting rather than billed minutes.",
   detect(m) {
     const l = m.leadTime;
     if (!l.createdToMerged.n) return { status: "not-triggered", reason: "no PRs merged in the window" };
     const useQueue = m.mergeQueue.enabled && l.firstQueueToMerged.n > 0;
+    if (!useQueue && !l.createdToLastHumanApproval.n) {
+      return { status: "not-triggered", reason: "no merge queue and no human approvals on merged PRs, so there is no stage boundary to split on" };
+    }
     const stages = useQueue
       ? [
           { name: "open to first queue entry", d: l.createdToFirstQueue, metric: "leadTime.createdToFirstQueue.p50", advice: "Shorten review: smaller PRs, auto-assigned reviewers, a review-time target, and agent PRs that arrive green." },
           { name: "first queue entry to merge", d: l.firstQueueToMerged, metric: "leadTime.firstQueueToMerged.p50", advice: "Speed up the queue: fewer ejections (see queue fixes), faster required checks, a larger merge-group size." },
         ]
       : [
-          { name: "open to last approval", d: { p50: (l.createdToMerged.p50 ?? 0) - (l.lastHumanApprovalToMerged.p50 ?? 0) }, metric: "leadTime.createdToMerged.p50", advice: "Shorten review: smaller PRs, auto-assigned reviewers and a review-time target." },
+          { name: "open to last approval", d: l.createdToLastHumanApproval, metric: "leadTime.createdToLastHumanApproval.p50", advice: "Shorten review: smaller PRs, auto-assigned reviewers and a review-time target." },
           { name: "last approval to merge", d: l.lastHumanApprovalToMerged, metric: "leadTime.lastHumanApprovalToMerged.p50", advice: "Turn on auto-merge so approved, green PRs merge without waiting for someone to click." },
         ];
     const slowest = [...stages].sort((a, b) => (b.d.p50 ?? 0) - (a.d.p50 ?? 0))[0]!;

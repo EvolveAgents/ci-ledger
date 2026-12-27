@@ -18,6 +18,8 @@ export const missingCancellation: Rule = {
         quiet.push(file.name);
         continue;
       }
+      // Cancel on the PR events this workflow actually has, so pull_request_target runs are covered too.
+      const cancelIf = ["pull_request", "pull_request_target"].filter((e) => e in file.triggers).map((e) => `github.event_name == '${e}'`).join(" || ");
       const wallPerRun = row.wallMinutes / Math.max(1, row.runs);
       const ratio = row.meanBillable && wallPerRun ? row.meanBillable / wallPerRun : 1;
       const minutes = row.superseded.wallMinutes * ratio;
@@ -42,7 +44,7 @@ export const missingCancellation: Rule = {
             ` # ${file.path}`,
             "+concurrency:",
             "+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}",
-            "+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+            "+  cancel-in-progress: ${{ " + cancelIf + " }}",
           ].join("\n"),
         },
       });

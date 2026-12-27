@@ -30,10 +30,14 @@ interface Entry {
 
 /** Pairs each "added to merge queue" with the next removal or merge on the same PR. */
 export function queueEntries(ctx: Context): Entry[] {
+  const { since, until } = ctx.data.window;
+  // Timelines run past the window; a removal or merge after its end has not happened yet for this report.
+  const cutoff = `${until}T23:59:59Z`;
   const out: Entry[] = [];
   for (const pr of ctx.data.prs) {
     let open: Entry | null = null;
     for (const e of pr.timeline) {
+      if (e.at > cutoff) continue;
       if (e.type === "queue_added") {
         if (open) out.push(open);
         open = { pr: pr.number, agent: ctx.agentOf.get(pr.number) ?? NO_AGENT, addedAt: e.at, endedAt: null, outcome: "queued", reason: null };
@@ -47,7 +51,6 @@ export function queueEntries(ctx: Context): Entry[] {
     }
     if (open) out.push(open);
   }
-  const { since, until } = ctx.data.window;
   return out.filter((e) => e.addedAt.slice(0, 10) >= since && e.addedAt.slice(0, 10) <= until);
 }
 
@@ -115,7 +118,8 @@ export function mergeQueueSection(ctx: Context) {
 const runFailed = (r: Run) => r.conclusion === "failure" || r.conclusion === "timed_out";
 
 export function mergeGroupsSection(ctx: Context) {
-  const groups = [...groupBy(ctx.data.runs.filter((r) => r.event === "merge_group"), (r) => r.headBranch ?? r.headSha).values()];
+  // A merge group is one generated commit, so its SHA is its identity; a queue branch can be reused by a later attempt.
+  const groups = [...groupBy(ctx.data.runs.filter((r) => r.event === "merge_group"), (r) => r.headSha).values()];
   const failedGroups = groups.filter((g) => g.some(runFailed));
   const combos = new Map<string, number>();
   for (const g of failedGroups) {
@@ -247,6 +251,8 @@ export function leadTimeSection(ctx: Context) {
     createdToMerged: hours(merged.map((p) => hoursBetween(p.createdAt, p.mergedAt))),
     createdToFirstQueue: hours(merged.map((p) => hoursBetween(p.createdAt, firstQueue(p)))),
     firstQueueToMerged: hours(merged.map((p) => hoursBetween(firstQueue(p), p.mergedAt))),
+    // Paired per PR: the median of this stage is not the difference of the other two medians.
+    createdToLastHumanApproval: hours(merged.map((p) => hoursBetween(p.createdAt, lastApproval(p)))),
     lastHumanApprovalToMerged: hours(merged.map((p) => hoursBetween(lastApproval(p), p.mergedAt))),
     createdToMergedByAgent: Object.fromEntries(
       [...groupBy(merged, (p) => ctx.agentOf.get(p.number) ?? NO_AGENT)].sort(([a], [b]) => a.localeCompare(b)).map(([a, l]) => [a, hours(l.map((p) => hoursBetween(p.createdAt, p.mergedAt)))]),

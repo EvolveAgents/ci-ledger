@@ -30,7 +30,8 @@ function bars(points: Array<{ label: string; value: number }>, path: string): st
       return `<g><title>${esc(p.label)}: ${num(p.value)} min</title><rect x="${i * (w + 8)}" y="${h - 18 - bh}" width="${w}" height="${bh}" rx="3" class="bar"/><text x="${i * (w + 8) + w / 2}" y="${h - 4}" text-anchor="middle" class="axis">${esc(p.label.slice(-3))}</text></g>`;
     })
     .join("");
-  return `<svg role="img" aria-label="Estimated billable minutes per week (${esc(path)})" viewBox="0 0 ${points.length * (w + 8)} ${h}" width="${points.length * (w + 8)}" height="${h}">${body}</svg>`;
+  // Wrapped like the tables, so a long window scrolls inside the chart instead of widening the page.
+  return `<div class="scroll"><svg role="img" aria-label="Estimated billable minutes per week (${esc(path)})" viewBox="0 0 ${points.length * (w + 8)} ${h}" width="${points.length * (w + 8)}" height="${h}">${body}</svg></div>`;
 }
 
 function findingCard(f: Finding, i: number): string {
@@ -108,7 +109,7 @@ ${m.billing.available ? table(["Month", "Minutes", "Gross", "Net"], m.billing.by
 ${q.enabled
   ? `<p>${m$(num(q.entries), "mergeQueue.entries")} queue entries, kick-out rate ${m$(pct(q.kickOutRate), "mergeQueue.kickOutRate")}, ${m$(pct(q.mergedFirstTryRate), "mergeQueue.mergedFirstTryRate")} of merged PRs merged on the first try. Median time in queue: ${m$(num(q.minutesInQueue.merged.p50), "mergeQueue.minutesInQueue.merged.p50")} min (merged), ${m$(num(q.minutesInQueue.ejected.p50), "mergeQueue.minutesInQueue.ejected.p50")} min (ejected). ${m$(num(m.mergeGroups.failed), "mergeGroups.failed")} of ${m$(num(m.mergeGroups.groups), "mergeGroups.groups")} merge groups failed.</p>`
   : `<p class="muted">${esc(q.skippedReason)}</p>`}
-${table(["Lead time (hours)", "n", "p50", "p75", "p90"], ([["Created to merged", lt.createdToMerged], ["Created to first queue entry", lt.createdToFirstQueue], ["First queue entry to merged", lt.firstQueueToMerged], ["Last human approval to merged", lt.lastHumanApprovalToMerged]] as const).map(([k, d]) => [k, num(d.n), num(d.p50, 1), num(d.p75, 1), num(d.p90, 1)]), "metrics.json: leadTime")}
+${table(["Lead time (hours)", "n", "p50", "p75", "p90"], ([["Created to merged", lt.createdToMerged], ["Created to first queue entry", lt.createdToFirstQueue], ["First queue entry to merged", lt.firstQueueToMerged], ["Created to last human approval", lt.createdToLastHumanApproval], ["Last human approval to merged", lt.lastHumanApprovalToMerged]] as const).map(([k, d]) => [k, num(d.n), num(d.p50, 1), num(d.p75, 1), num(d.p90, 1)]), "metrics.json: leadTime")}
 ${table(["PR size (lines)", "Merged PRs", "Heads pushed", "Force pushes", "Catch-up merges", "Changes requested"], Object.entries(m.revisions.bySize).map(([k, r]) => [esc(k), num(r.prs), num(r.headsPushed.mean, 2), num(r.forcePushes.mean, 2), num(r.catchUpMerges.mean, 2), num(r.changesRequested.mean, 2)]), "metrics.json: revisions.bySize (means)")}
 <h2>Data and method</h2>
 <ul>
