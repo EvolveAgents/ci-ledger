@@ -35,8 +35,8 @@ export interface SampleOptions {
 /**
  * One stratum per (normalized workflow name, event). Strata with at least `minStratumRuns`
  * completed runs get up to `perStratum` runs sampled with a seeded RNG, so the same window and
- * seed always pick the same runs. Outlier runs (wall time >= outlierMinutes) are kept out of the
- * strata and fetched individually, longest first.
+ * seed always pick the same runs; smaller strata have every run fetched. Outlier runs (wall time
+ * >= outlierMinutes) are kept out of the strata and fetched individually, longest first.
  */
 export function planSample(runs: readonly Run[], options: SampleOptions): SamplePlan {
   const strata = new Map<string, number[]>();
@@ -55,8 +55,9 @@ export function planSample(runs: readonly Run[], options: SampleOptions): Sample
   }
   const sampledRunIds: number[] = [];
   for (const [key, ids] of [...strata.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    if (ids.length < options.minStratumRuns) continue;
-    sampledRunIds.push(...sample(ids, options.perStratum, rngFor(options.seed, key)));
+    // Too few runs to sample: fetch every one, which costs at most minStratumRuns - 1 job lists.
+    if (ids.length < options.minStratumRuns) sampledRunIds.push(...ids);
+    else sampledRunIds.push(...sample(ids, options.perStratum, rngFor(options.seed, key)));
   }
   outliers.sort((a, b) => b.minutes - a.minutes || a.id - b.id);
   return {

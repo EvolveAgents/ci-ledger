@@ -41,6 +41,13 @@ test("collect gathers every source from the fake API, then replays identically f
   assert.ok(online.prs.every((p) => p.source === "graphql"));
   assert.ok(online.prs.some((p) => p.files?.includes("src/registry.ts")));
   assert.ok(online.prs.some((p) => (p.behindBy ?? 0) > 0));
+  const reruns = world.runs.filter((r) => r.run_attempt > 1);
+  assert.ok(reruns.length > 0);
+  assert.deepEqual(Object.keys(online.earlierAttemptJobs ?? {}).map(Number).sort(), reruns.map((r) => r.id).sort(), "every re-run's earlier attempt is collected, sampled or not");
+  for (const r of reruns) {
+    const billed = online.earlierAttemptJobs![String(r.id)]!.reduce((m, j) => m + Math.ceil((Date.parse(j.completedAt!) - Date.parse(j.startedAt!)) / 60_000), 0);
+    assert.equal(billed, r.earlierAttemptMinutes, "earlier-attempt jobs bill what the synthetic billing charges");
+  }
 
   const offline = await collect({ ...options, offline: true, fetch: async () => { throw new Error("no network"); } });
   assert.deepEqual({ ...offline, collectedAt: "" }, { ...online, collectedAt: "" });

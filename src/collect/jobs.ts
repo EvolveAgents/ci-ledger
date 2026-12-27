@@ -82,3 +82,48 @@ export async function collectJobs(
   missing.sort((a, b) => a - b);
   return { jobs, missing };
 }
+
+/**
+ * Jobs of every earlier attempt (1 .. runAttempt - 1) of re-run workflows, which `filter=latest` leaves out
+ * but GitHub still bills. A completed attempt never changes, so each is cached once and reused forever.
+ */
+export async function collectEarlierAttempts(
+  gh: GitHubClient,
+  cache: Cache,
+  repo: RepoInfo,
+  runs: ReadonlyArray<{ id: number; runAttempt: number }>,
+  options: { offline?: boolean; concurrency?: number; log?: (m: string) => void } = {},
+): Promise<{ jobs: Record<string, Job[]>; missing: number[] }> {
+  const tasks = runs.flatMap((r) => Array.from({ length: Math.max(0, r.runAttempt - 1) }, (_, i) => ({ id: r.id, attempt: i + 1 })));
+  const byRun = new Map<number, Job[][]>();
+  const missing = new Set<number>();
+  await mapLimit(tasks, options.concurrency ?? 4, async ({ id, attempt }) => {
+    const rel = `jobs/${id}-attempt-${attempt}.json`;
+    let list = cache.read<Job[]>(rel);
+    if (!list) {
+      if (options.offline) {
+        missing.add(id);
+        return;
+      }
+      const path = `/repos/${repo.owner}/${repo.name}/actions/runs/${id}/attempts/${attempt}/jobs?per_page=100`;
+      try {
+        const api = await gh.list<ApiJob, { jobs: ApiJob[] }>(path, (p) => p.jobs ?? []);
+        list = api.map((j) => mapJob({ ...j, run_attempt: j.run_attempt ?? attempt }));
+      } catch (err) {
+        options.log?.(`jobs for run ${id} attempt ${attempt}: ${err instanceof Error ? err.message : String(err)}`);
+        missing.add(id);
+        return;
+      }
+      cache.write(rel, list);
+    }
+    const lists = byRun.get(id) ?? [];
+    lists[attempt - 1] = list;
+    byRun.set(id, lists);
+  });
+  const jobs: Record<string, Job[]> = {};
+  for (const [id, lists] of [...byRun].sort(([a], [b]) => a - b)) {
+    if (missing.has(id)) continue;
+    jobs[String(id)] = lists.flat();
+  }
+  return { jobs, missing: [...missing].sort((a, b) => a - b) };
+}

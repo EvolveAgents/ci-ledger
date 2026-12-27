@@ -131,6 +131,12 @@ export interface Dataset {
   runs: Run[];
   /** Jobs (latest attempt) by run id, for sampled runs and outlier runs. */
   jobs: Record<string, Job[]>;
+  /**
+   * Jobs of earlier attempts of re-run workflows, by run id, all attempts before the latest flattened
+   * together. Collected for every re-run workflow (runAttempt above 1), up to a cap, whether or not the
+   * run was sampled. Absent in older datasets.
+   */
+  earlierAttemptJobs?: Record<string, Job[]>;
   sampledRunIds: number[];
   outlierRunIds: number[];
   prs: PullRequest[];

@@ -28,6 +28,8 @@ export interface RunnerRate {
   os: string;
   perMinute: number;
   labels: string[];
+  /** A larger runner: billed on public repositories too, where standard runners are free. */
+  larger?: boolean;
 }
 
 export interface RateTable {

@@ -5,7 +5,8 @@ import { distribution, groupBy, rate, round, sum } from "../util/stats.js";
 import { hoursBetween, monthKey, weekKey } from "../util/time.js";
 import { PR_EVENTS, billableOf, wallOf, type Context } from "./context.js";
 
-const MANUAL_REASONS = new Set(["manual", "head_updated"]);
+/** Removal reasons that are ejections: the group failed. Manual removals, head updates and anything unrecognized are not. */
+const KICK_OUT_REASONS = new Set(["merge_conflict", "failed_checks", "timeout"]);
 
 /** Normalizes merge-queue removal reasons (GraphQL gives strings such as MERGE_CONFLICT or FAILED_CHECKS). */
 export function reasonKey(reason: string | null): string {
@@ -58,7 +59,7 @@ export function queueEntries(ctx: Context): Entry[] {
  */
 function queueStats(entries: Entry[], all: Entry[] = entries) {
   const removed = entries.filter((e) => e.outcome === "removed");
-  const kicked = removed.filter((e) => !MANUAL_REASONS.has(e.reason ?? ""));
+  const kicked = removed.filter((e) => KICK_OUT_REASONS.has(e.reason ?? ""));
   const merged = entries.filter((e) => e.outcome === "merged");
   const byPr = groupBy(all, (e) => e.pr);
   const perMergedPr = [...new Set(merged.map((e) => e.pr))].map((pr) => byPr.get(pr)?.length ?? 1);

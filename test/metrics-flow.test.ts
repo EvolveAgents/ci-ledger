@@ -83,7 +83,8 @@ test("agents: PRs, CI minutes and rework per agent add up", async () => {
   const m = await metrics();
   const total = m.agents.reduce((s, a) => s + a.estimatedBillable, 0);
   const linked = m.ciPerPr.estimatedBillable.mean! * m.ciPerPr.estimatedBillable.n;
-  assert.ok(Math.abs(total - linked) < 2);
+  // The mean is rounded to 0.1, so mean x n can be off by up to 0.05 per PR.
+  assert.ok(Math.abs(total - linked) <= 0.05 * m.ciPerPr.estimatedBillable.n + 1, `${total} vs ${linked}`);
   assert.ok(m.agents.find((a) => a.agent === "copilot")!.headsPerMergedPr! > m.agents.find((a) => a.agent === "none")!.headsPerMergedPr!);
 });
 
@@ -100,4 +101,20 @@ test("without a merge queue the section says why", async () => {
   assert.match(q.skippedReason ?? "", /^No merge queue found.*Enterprise Cloud/);
   const unknown = buildMetrics({ ...noQueue, setup: { ...noQueue.setup, mergeQueue: null } }, defaultConfig(), now).mergeQueue;
   assert.match(unknown.skippedReason ?? "", /could not be read/);
+});
+
+test("only known failure reasons count as kick-outs", async () => {
+  const data = await syntheticDataset();
+  const pr = data.prs.find((p) => p.timeline.some((e) => e.type === "queue_removed"))!;
+  const odd = { ...data, prs: data.prs.map((p) => p.number !== pr.number ? p : {
+    ...p,
+    timeline: p.timeline.map((e) => e.type === "queue_removed" ? { ...e, reason: "QUEUE_CLEARED" } : e),
+  }) } as Dataset;
+  const before = buildMetrics(data, defaultConfig(), now).mergeQueue;
+  const after = buildMetrics(odd, defaultConfig(), now).mergeQueue;
+  const changed = pr.timeline.filter((e) => e.type === "queue_removed" && e.at.slice(0, 10) >= data.window.since && e.at.slice(0, 10) <= data.window.until).length;
+  assert.ok(changed > 0);
+  assert.equal(after.removed, before.removed, "still a removal");
+  assert.equal(after.kickOuts, before.kickOuts - changed, "but not an ejection");
+  assert.equal(after.exitsByReason.queue_cleared, changed);
 });

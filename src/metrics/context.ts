@@ -13,7 +13,7 @@ export interface Context {
   link: LinkResult;
   estimate: Estimate;
   comparison: BillingComparison;
-  /** Estimated billable minutes per run: its stratum share, or exact for outliers. Unsampled strata and uncosted outliers are absent. */
+  /** Estimated billable minutes per run: its stratum share, or exact for outliers, plus its earlier attempts. Unsampled strata and uncosted outliers are absent. */
   perRunBillable: Map<number, number>;
   wall: Map<number, number>;
   workflowInfo: Map<string, WorkflowInfo>;
@@ -46,6 +46,10 @@ export function buildContext(data: Dataset, config: Config, now: Date): Context 
     if (mean !== undefined) for (const id of ids) perRunBillable.set(id, mean);
   }
   for (const o of estimate.outliers.runs) if (o.billable !== null) perRunBillable.set(o.id, o.billable);
+  for (const [id, minutes] of Object.entries(estimate.earlierAttempts.byRun)) {
+    const runId = Number(id);
+    perRunBillable.set(runId, (perRunBillable.get(runId) ?? 0) + minutes);
+  }
 
   const workflowInfo = new Map(data.workflows.map((w) => [w.path, parseWorkflow(w)]));
   const requiredPaths = new Set<string>();
