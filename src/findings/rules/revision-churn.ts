@@ -2,6 +2,9 @@ import { SIZE_BUCKETS } from "../../model/classify.js";
 import type { Rule } from "../types.js";
 import { ev, savings, withModel } from "../util.js";
 
+const BASELINE_BUCKETS = ["<100", "100-299"];
+const MIN_PRS = 3;
+
 export const revisionChurn: Rule = {
   id: "revision-churn",
   title: "Pushes per PR climbing with PR size",
@@ -9,10 +12,12 @@ export const revisionChurn: Rule = {
     "Every push re-runs the PR's CI. Compares heads pushed per merged PR across size buckets; when large PRs take far more rounds than small ones, a size ceiling cuts pushes and review rounds.",
   detect(m) {
     const by = m.revisions.bySize;
-    const base = by["<100"]?.prs ? by["<100"] : by["100-299"];
-    const baseHeads = base?.headsPushed.mean ?? null;
-    if (!base || baseHeads === null || base.prs < 3) return { status: "not-triggered", reason: "too few small merged PRs for a baseline" };
-    const big = SIZE_BUCKETS.filter((b) => (by[b]?.prs ?? 0) >= 3 && (by[b]!.headsPushed.mean ?? 0) >= 1.5 * baseHeads && b !== "<100" && b !== "100-299");
+    // The smallest bucket with enough merged PRs is the baseline, so one or two tiny PRs don't block the 100-299 fallback.
+    const baseKey = BASELINE_BUCKETS.find((b) => (by[b]?.prs ?? 0) >= MIN_PRS && by[b]!.headsPushed.mean !== null);
+    if (!baseKey) return { status: "not-triggered", reason: `too few small merged PRs for a baseline (need ${MIN_PRS} under 300 lines in one bucket)` };
+    const base = by[baseKey]!;
+    const baseHeads = base.headsPushed.mean!;
+    const big = SIZE_BUCKETS.filter((b) => !BASELINE_BUCKETS.includes(b) && (by[b]?.prs ?? 0) >= MIN_PRS && (by[b]!.headsPushed.mean ?? 0) >= 1.5 * baseHeads);
     if (!big.length) return { status: "not-triggered", reason: "large PRs take about as many pushes as small ones" };
     const ceiling = big[0] === "1200+" ? 1200 : 300;
     const perHead = (m.ciPerPr.estimatedBillable.mean ?? 0) / Math.max(1, m.revisions.overall.headsPushed.mean ?? 1);
@@ -27,7 +32,7 @@ export const revisionChurn: Rule = {
         summary: `Merged PRs of ${big.join(" and ")} lines took ${big.map((b) => by[b]!.headsPushed.mean).join(" and ")} pushes on average, against ${baseHeads} for small PRs; that is ~${Math.round(extraHeads)} extra CI rounds in the window.`,
         evidence: [
           ...big.map((b) => ev(`Heads per merged PR, ${b} lines`, by[b]!.headsPushed.mean, `revisions.bySize["${b}"].headsPushed.mean`)),
-          ev("Heads per merged PR, small PRs", baseHeads, `revisions.bySize["${base === by["<100"] ? "<100" : "100-299"}"].headsPushed.mean`),
+          ev(`Heads per merged PR, ${baseKey} lines (baseline)`, baseHeads, `revisions.bySize["${baseKey}"].headsPushed.mean`),
           ev("Human change requests per merged PR", m.revisions.overall.changesRequested.mean, "revisions.overall.changesRequested.mean"),
         ],
         table: {

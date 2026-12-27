@@ -247,6 +247,8 @@ export function leadTimeSection(ctx: Context) {
     createdToMerged: hours(merged.map((p) => hoursBetween(p.createdAt, p.mergedAt))),
     createdToFirstQueue: hours(merged.map((p) => hoursBetween(p.createdAt, firstQueue(p)))),
     firstQueueToMerged: hours(merged.map((p) => hoursBetween(firstQueue(p), p.mergedAt))),
+    // Paired per PR: the median of this stage is not the difference of the other two medians.
+    createdToLastHumanApproval: hours(merged.map((p) => hoursBetween(p.createdAt, lastApproval(p)))),
     lastHumanApprovalToMerged: hours(merged.map((p) => hoursBetween(lastApproval(p), p.mergedAt))),
     createdToMergedByAgent: Object.fromEntries(
       [...groupBy(merged, (p) => ctx.agentOf.get(p.number) ?? NO_AGENT)].sort(([a], [b]) => a.localeCompare(b)).map(([a, l]) => [a, hours(l.map((p) => hoursBetween(p.createdAt, p.mergedAt)))]),
